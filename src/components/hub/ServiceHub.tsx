@@ -59,6 +59,8 @@ interface ServiceHubProps {
   isMobileSheet?: boolean;
   onClose?: () => void;
   onOpenSearchCoverFlow?: () => void;
+  youtubeApiKey?: string;
+  onSaveYouTubeApiKey?: (key: string) => void;
 }
 
 function formatDuration(sec: number): string {
@@ -97,6 +99,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   isMobileSheet = false,
   onClose,
   onOpenSearchCoverFlow,
+  youtubeApiKey = '',
+  onSaveYouTubeApiKey,
 }) => {
   const [importUrl, setImportUrl] = useState('');
   const [isImporting, setIsImporting] = useState(false);
@@ -109,6 +113,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const [spotifyExpanded, setSpotifyExpanded] = useState(false);
   const [spotifyBusy, setSpotifyBusy] = useState(false);
   const [spotifyMsg, setSpotifyMsg] = useState<string | null>(null);
+  const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
+  const [ytKeySavedMsg, setYtKeySavedMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleImportSubmit = async (e: React.FormEvent) => {
@@ -176,9 +182,15 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   }> = [
     {
       service: 'youtube',
-      status: connection.backendOnline ? strings.ready : 'IFrame Only',
+      status: connection.backendOnline
+        ? strings.ready
+        : youtubeApiKey
+          ? 'API 키 연결됨'
+          : 'URL · IFrame',
       ok: true,
-      note: '검색 · URL 플레이리스트 · IFrame 재생 + 오디오 폴백',
+      note: connection.backendOnline
+        ? '검색 · URL 플레이리스트 · IFrame 재생 + 오디오 폴백'
+        : '개별 곡 URL 가져오기 & 기본 곡 전곡 재생 (API 키 입력 시 키워드 검색 지원)',
     },
     {
       service: 'spotify',
@@ -186,21 +198,26 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       ok: true,
       note: connection.spotifyAccessToken
         ? `${connection.spotifyUser || 'Spotify'} 계정 연동됨`
-        : '공개 URL 가져오기 + YouTube Music 전곡 브릿지',
+        : connection.backendOnline
+          ? '공개 URL 가져오기 + YouTube Music 전곡 브릿지'
+          : '공개 URL 메타데이터 가져오기 + PKCE 계정 연동',
     },
     {
       service: 'soundcloud',
-      status: connection.backendOnline ? strings.ready : strings.offline,
+      status: connection.backendOnline ? strings.ready : '로컬 서버 필요',
       ok: connection.backendOnline,
-      note: '트랙 검색 · URL 가져오기 · 프록시 스트리밍',
+      note: connection.backendOnline
+        ? '트랙 검색 · URL 가져오기 · 프록시 스트리밍'
+        : '프록시 스트리밍을 위해 start_ipod.bat 실행 시 활성화',
     },
     {
       service: 'apple',
-      status: connection.backendOnline ? strings.ready : strings.offline,
-      ok: connection.backendOnline,
-      note: settings.appleFullTrackBridge
-        ? 'iTunes 검색 · YouTube Music 전곡 브릿지 활성'
-        : 'iTunes 검색 · 30초 공식 미리듣기',
+      status: strings.ready,
+      ok: true,
+      note:
+        connection.backendOnline && settings.appleFullTrackBridge
+          ? 'iTunes 검색 · YouTube Music 전곡 브릿지 활성'
+          : 'iTunes 실시간 검색 · 30초 공식 미리듣기 바로 재생',
     },
     {
       service: 'radio',
@@ -234,15 +251,15 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
             className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
               connection.backendOnline
                 ? 'bg-emerald-500/15 text-emerald-300'
-                : 'bg-amber-500/15 text-amber-300'
+                : 'bg-sky-500/15 text-sky-300'
             }`}
           >
             <span
               className={`h-1.5 w-1.5 rounded-full ${
-                connection.backendOnline ? 'bg-emerald-400' : 'bg-amber-400'
+                connection.backendOnline ? 'bg-emerald-400' : 'bg-sky-400'
               }`}
             />
-            {connection.backendOnline ? 'API Connected' : strings.offline}
+            {connection.backendOnline ? 'API Connected' : 'Web Mode'}
           </span>
           {isMobileSheet && onClose && (
             <button
@@ -539,7 +556,35 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                   </div>
                   <p className="mt-1 text-[11px] text-zinc-400">{card.note}</p>
 
-                  {card.service === 'apple' && (
+                  {card.service === 'youtube' && !connection.backendOnline && onSaveYouTubeApiKey && (
+                    <div className="mt-2 border-t border-white/8 pt-2">
+                      <div className="flex gap-1.5">
+                        <input
+                          type="password"
+                          value={ytKeyDraft}
+                          onChange={(e) => setYtKeyDraft(e.target.value)}
+                          placeholder="YouTube Data API v3 Key (선택)"
+                          className="flex-1 rounded-md border border-white/12 bg-black/35 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onSaveYouTubeApiKey(ytKeyDraft);
+                            setYtKeySavedMsg(ytKeyDraft.trim() ? '저장됨' : '해제됨');
+                            window.setTimeout(() => setYtKeySavedMsg(null), 1800);
+                          }}
+                          className="shrink-0 cursor-pointer rounded-md bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20"
+                        >
+                          저장
+                        </button>
+                      </div>
+                      {ytKeySavedMsg && (
+                        <p className="mt-1 text-[10px] text-emerald-300">{ytKeySavedMsg}</p>
+                      )}
+                    </div>
+                  )}
+
+                  {card.service === 'apple' && connection.backendOnline && (
                     <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
                       <input
                         type="checkbox"

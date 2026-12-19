@@ -73,10 +73,15 @@ function ensureYouTubeApi(): Promise<void> {
 
 interface UsePlaybackEngineOptions {
   settings: IPodSettings;
+  backendOnline?: boolean;
   onTrackBridged?: (trackId: string, bridgedVideoId: string) => void;
 }
 
-export function usePlaybackEngine({ settings, onTrackBridged }: UsePlaybackEngineOptions) {
+export function usePlaybackEngine({
+  settings,
+  backendOnline = false,
+  onTrackBridged,
+}: UsePlaybackEngineOptions) {
   const [state, setState] = useState<PlaybackState>({
     currentTrack: null,
     queue: [],
@@ -97,6 +102,9 @@ export function usePlaybackEngine({ settings, onTrackBridged }: UsePlaybackEngin
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+
+  const backendOnlineRef = useRef(backendOnline);
+  backendOnlineRef.current = backendOnline;
 
   const onTrackBridgedRef = useRef(onTrackBridged);
   onTrackBridgedRef.current = onTrackBridged;
@@ -393,9 +401,16 @@ export function usePlaybackEngine({ settings, onTrackBridged }: UsePlaybackEngin
           onError: () => {
             if (stateRef.current.activeEngine !== 'youtube-iframe') return;
             const fallbackId = activeYtIdRef.current;
-            if (fallbackId) {
+            if (fallbackId && backendOnlineRef.current) {
               const token = activePlayTokenRef.current;
               startHtmlAudio(`/api/yt-audio/${fallbackId}`, true, token, 'YT 오디오 폴백');
+            } else {
+              setState((prev) => ({
+                ...prev,
+                isPlaying: false,
+                isBuffering: false,
+                error: '이 영상은 외부 재생이 제한된 트랙입니다. 다른 곡을 선택해 주세요.',
+              }));
             }
           },
         },
@@ -499,6 +514,14 @@ export function usePlaybackEngine({ settings, onTrackBridged }: UsePlaybackEngin
 
       // SoundCloud via backend audio proxy
       if (track.service === 'soundcloud' && track.sourceUrl) {
+        if (!backendOnlineRef.current) {
+          setState((prev) => ({
+            ...prev,
+            isBuffering: false,
+            error: 'SoundCloud 스트리밍은 로컬 서버(start_ipod.bat)에서 사용할 수 있습니다.',
+          }));
+          return;
+        }
         await startHtmlAudio(
           `/api/sc-audio?url=${encodeURIComponent(track.sourceUrl)}`,
           true,
@@ -507,10 +530,11 @@ export function usePlaybackEngine({ settings, onTrackBridged }: UsePlaybackEngin
         return;
       }
 
-      // Spotify / Apple Music: Bridge to full YouTube Music track when enabled
+      // Spotify / Apple Music: Bridge to full YouTube Music track when local backend is online
       const shouldBridge =
-        (track.service === 'spotify' && settingsRef.current.spotifyBridgeEnabled) ||
-        (track.service === 'apple' && settingsRef.current.appleFullTrackBridge);
+        backendOnlineRef.current &&
+        ((track.service === 'spotify' && settingsRef.current.spotifyBridgeEnabled) ||
+          (track.service === 'apple' && settingsRef.current.appleFullTrackBridge));
 
       if (shouldBridge) {
         const label =

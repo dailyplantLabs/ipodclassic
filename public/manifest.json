@@ -2,7 +2,7 @@
   "name": "iPod Classic",
   "short_name": "iPod",
   "description": "Authentic iPod Classic Web Music Player with Multi-Streaming Support",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#16171a",

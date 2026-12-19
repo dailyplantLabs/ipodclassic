@@ -35,6 +35,14 @@ import {
   getSavedSpotifyClientId,
   handleSpotifyCallbackIfPresent,
 } from './services/spotifyAuth';
+import {
+  getSavedYouTubeApiKey,
+  importUrlDirect,
+  saveYouTubeApiKey,
+  searchAppleDirect,
+  searchRadioDirect,
+  searchYouTubeWithApiKey,
+} from './services/staticFallback';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
 const STORAGE_TRACKS = 'ipod_classic_custom_tracks_v1';
@@ -184,6 +192,8 @@ export function App() {
   const [searchError, setSearchError] = useState<string | null>(null);
 
   // Service connection state
+  const [backendChecked, setBackendChecked] = useState(false);
+  const [youtubeApiKey, setYoutubeApiKey] = useState<string>(() => getSavedYouTubeApiKey());
   const [connection, setConnection] = useState<ServiceConnectionState>(() => {
     const saved = getSavedSpotifyAuth();
     return {
@@ -320,6 +330,7 @@ export function App() {
   const { playback, playTrack, togglePlayPause, playNext, playPrev, seekTo, setQueue } =
     usePlaybackEngine({
       settings,
+      backendOnline: connection.backendOnline,
       onTrackBridged: handleTrackBridged,
     });
 
@@ -335,18 +346,27 @@ export function App() {
   // Check backend health + Spotify OAuth callback
   useEffect(() => {
     fetch('/api/health')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { status?: string; ytdlp?: string } | null) => {
+      .then(async (r) => {
+        const ct = r.headers.get('content-type') || '';
+        if (!r.ok || !ct.includes('application/json')) return null;
+        return (await r.json()) as { status?: string; ytdlp?: string };
+      })
+      .then((data) => {
         if (data?.status === 'ok') {
           setConnection((prev) => ({
             ...prev,
             backendOnline: true,
             ytdlpVersion: data.ytdlp || null,
           }));
+        } else {
+          setConnection((prev) => ({ ...prev, backendOnline: false }));
         }
       })
       .catch(() => {
         setConnection((prev) => ({ ...prev, backendOnline: false }));
+      })
+      .finally(() => {
+        setBackendChecked(true);
       });
 
     handleSpotifyCallbackIfPresent()
@@ -364,46 +384,73 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  // Run initial search once when backend comes online
+  // Run initial search once backend detection finishes
   const initialSearchDoneRef = useRef(false);
   const runSearch = useCallback(
     async (
       overrideQuery?: string,
       overrideService?: 'youtube' | 'soundcloud' | 'apple' | 'radio',
+      forceBackendOnline?: boolean,
     ) => {
       const q = (overrideQuery ?? searchQuery).trim();
       const svc = overrideService ?? searchService;
       if (!q && svc !== 'radio') return;
+      const useBackend = forceBackendOnline ?? connection.backendOnline;
       setIsSearching(true);
       setSearchError(null);
       try {
-        const resp = await fetch(
-          `/api/search?service=${encodeURIComponent(svc)}&q=${encodeURIComponent(q)}&limit=15`,
-        );
-        const data = (await resp.json()) as { tracks?: Track[]; error?: string };
-        if (!resp.ok) {
-          throw new Error(data.error || '검색 요청에 실패했습니다.');
+        if (useBackend) {
+          const resp = await fetch(
+            `/api/search?service=${encodeURIComponent(svc)}&q=${encodeURIComponent(q)}&limit=15`,
+          );
+          const data = (await resp.json()) as { tracks?: Track[]; error?: string };
+          if (!resp.ok) {
+            throw new Error(data.error || '검색 요청에 실패했습니다.');
+          }
+          setSearchResults(data.tracks || []);
+        } else {
+          // Static Web Mode (GitHub Pages) direct CORS-enabled APIs
+          if (svc === 'apple') {
+            setSearchResults(await searchAppleDirect(q, 15));
+          } else if (svc === 'radio') {
+            setSearchResults(await searchRadioDirect(q, 15));
+          } else if (svc === 'youtube') {
+            if (youtubeApiKey.trim()) {
+              setSearchResults(await searchYouTubeWithApiKey(q, youtubeApiKey, 15));
+            } else {
+              setSearchResults([]);
+              setSearchError(
+                '웹 모드에서 YouTube 키워드 검색을 쓰려면 [연동 / 가져오기]에서 YouTube API 키를 입력하거나, Apple Music / Live Radio를 이용하세요.',
+              );
+            }
+          } else {
+            setSearchResults([]);
+            setSearchError(
+              'SoundCloud 검색/재생은 로컬 서버(start_ipod.bat)에서 지원됩니다.',
+            );
+          }
         }
-        setSearchResults(data.tracks || []);
       } catch (err) {
         setSearchError(
-          err instanceof Error
-            ? err.message
-            : '백엔드 서버에 연결할 수 없습니다. server/app.py가 실행 중인지 확인하세요.',
+          err instanceof Error ? err.message : '검색 중 오류가 발생했습니다.',
         );
       } finally {
         setIsSearching(false);
       }
     },
-    [searchQuery, searchService],
+    [connection.backendOnline, searchQuery, searchService, youtubeApiKey],
   );
 
   useEffect(() => {
-    if (connection.backendOnline && !initialSearchDoneRef.current) {
-      initialSearchDoneRef.current = true;
-      runSearch('city pop', 'youtube');
+    if (!backendChecked || initialSearchDoneRef.current) return;
+    initialSearchDoneRef.current = true;
+    if (connection.backendOnline) {
+      runSearch('city pop', 'youtube', true);
+    } else {
+      setSearchService('apple');
+      runSearch('city pop', 'apple', false);
     }
-  }, [connection.backendOnline, runSearch]);
+  }, [backendChecked, connection.backendOnline, runSearch]);
 
   // Wake handler for any Click Wheel touch
   const handleAnyInteraction = useCallback((): boolean => {
@@ -523,21 +570,26 @@ export function App() {
 
   const handleImportUrl = useCallback(
     async (url: string) => {
-      const resp = await fetch('/api/import-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url }),
-      });
-      const data = (await resp.json()) as {
+      let data: {
         service?: StreamingService;
         playlistName?: string;
         tracks?: Track[];
         error?: string;
       };
-      if (!resp.ok || !data.tracks || data.tracks.length === 0) {
-        throw new Error(data.error || '가져올 트랙을 찾지 못했습니다.');
+      if (connection.backendOnline) {
+        const resp = await fetch('/api/import-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
+        });
+        data = (await resp.json()) as typeof data;
+        if (!resp.ok || !data.tracks || data.tracks.length === 0) {
+          throw new Error(data.error || '가져올 트랙을 찾지 못했습니다.');
+        }
+      } else {
+        data = await importUrlDirect(url);
       }
-      const imported = data.tracks;
+      const imported = data.tracks || [];
       const name = data.playlistName || 'Imported Playlist';
 
       setCustomTracks((prev) => {
@@ -556,7 +608,7 @@ export function App() {
       playAndOpenNowPlaying(imported[0], imported);
       return { count: imported.length, name };
     },
-    [playAndOpenNowPlaying],
+    [connection.backendOnline, playAndOpenNowPlaying],
   );
 
   const handleAddLocalFiles = useCallback(
@@ -1565,6 +1617,11 @@ export function App() {
               onDisconnectSpotify={handleDisconnectSpotify}
               strings={strings}
               onOpenSearchCoverFlow={openSearchCoverFlow}
+              youtubeApiKey={youtubeApiKey}
+              onSaveYouTubeApiKey={(key) => {
+                saveYouTubeApiKey(key);
+                setYoutubeApiKey(key.trim());
+              }}
             />
           </div>
         )}
@@ -1609,6 +1666,11 @@ export function App() {
               isMobileSheet
               onClose={() => setMobileHubOpen(false)}
               onOpenSearchCoverFlow={openSearchCoverFlow}
+              youtubeApiKey={youtubeApiKey}
+              onSaveYouTubeApiKey={(key) => {
+                saveYouTubeApiKey(key);
+                setYoutubeApiKey(key.trim());
+              }}
             />
           </div>
         </div>
