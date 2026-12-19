@@ -1,0 +1,368 @@
+import React, { useEffect, useRef } from 'react';
+import { FastForward, Pause, Play, Rewind } from '@phosphor-icons/react';
+import type { IPodTheme } from '../../types/music';
+import { playButtonTick, playWheelClick } from '../../audio/clickerSound';
+
+interface ClickWheelProps {
+  theme: IPodTheme;
+  clickerEnabled: boolean;
+  onScroll: (dir: 1 | -1) => void;
+  onMenu: () => void;
+  onMenuLongPress?: () => void;
+  onSelect: () => void;
+  onSelectLongPress?: () => void;
+  onPlayPause: () => void;
+  onPlayPauseLongPress?: () => void;
+  onNext: () => void;
+  onPrev: () => void;
+  onSeekHold?: (dir: 1 | -1) => void;
+  onAnyInteraction?: () => boolean; // returns true if the press only woke the device
+}
+
+const WHEEL_STYLE: Record<
+  IPodTheme,
+  { ring: string; label: string; center: string; border: string }
+> = {
+  silver: {
+    ring: '#f3f4f6',
+    label: '#848994',
+    center: '#d4d7dc',
+    border: 'rgba(120, 126, 138, 0.32)',
+  },
+  black: {
+    ring: '#1b1d21',
+    label: '#b5bac4',
+    center: '#24262b',
+    border: 'rgba(255, 255, 255, 0.14)',
+  },
+  u2: {
+    ring: '#c81424',
+    label: '#fff5f5',
+    center: '#151619',
+    border: 'rgba(0, 0, 0, 0.32)',
+  },
+  white: {
+    ring: '#dfe2e7',
+    label: '#767b85',
+    center: '#f4f5f7',
+    border: 'rgba(120, 126, 138, 0.28)',
+  },
+};
+
+const STEP_ANGLE_DEG = 22;
+
+function triggerHaptic(ms: number) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export const ClickWheel: React.FC<ClickWheelProps> = ({
+  theme,
+  clickerEnabled,
+  onScroll,
+  onMenu,
+  onMenuLongPress,
+  onSelect,
+  onSelectLongPress,
+  onPlayPause,
+  onPlayPauseLongPress,
+  onNext,
+  onPrev,
+  onSeekHold,
+  onAnyInteraction,
+}) => {
+  const wheelRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
+  const pointerCapturedRef = useRef(false);
+  const lastAngleRef = useRef(0);
+  const accumulatedRef = useRef(0);
+  const totalMovedRef = useRef(0);
+  const wheelScrollAccumRef = useRef(0);
+
+  const longPressTimerRef = useRef<number | null>(null);
+  const seekIntervalRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
+  const wokeOnPressRef = useRef(false);
+
+  const style = WHEEL_STYLE[theme];
+
+  const clearHoldTimers = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (seekIntervalRef.current !== null) {
+      window.clearInterval(seekIntervalRef.current);
+      seekIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearHoldTimers();
+  }, []);
+
+  const startButtonHold = (kind: 'menu' | 'play' | 'select' | 'next' | 'prev') => {
+    clearHoldTimers();
+    longPressFiredRef.current = false;
+    wokeOnPressRef.current = Boolean(onAnyInteraction?.());
+    if (wokeOnPressRef.current) return;
+
+    if (kind === 'menu' && onMenuLongPress) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        if (totalMovedRef.current > 10) return;
+        longPressFiredRef.current = true;
+        playButtonTick(clickerEnabled);
+        if (clickerEnabled) triggerHaptic(18);
+        onMenuLongPress();
+      }, 650);
+    } else if (kind === 'play' && onPlayPauseLongPress) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        if (totalMovedRef.current > 10) return;
+        longPressFiredRef.current = true;
+        playButtonTick(clickerEnabled);
+        if (clickerEnabled) triggerHaptic(24);
+        onPlayPauseLongPress();
+      }, 1400);
+    } else if (kind === 'select' && onSelectLongPress) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressFiredRef.current = true;
+        playButtonTick(clickerEnabled);
+        if (clickerEnabled) triggerHaptic(18);
+        onSelectLongPress();
+      }, 650);
+    } else if ((kind === 'next' || kind === 'prev') && onSeekHold) {
+      const dir: 1 | -1 = kind === 'next' ? 1 : -1;
+      longPressTimerRef.current = window.setTimeout(() => {
+        if (totalMovedRef.current > 10) return;
+        longPressFiredRef.current = true;
+        onSeekHold(dir);
+        seekIntervalRef.current = window.setInterval(() => {
+          onSeekHold(dir);
+        }, 180);
+      }, 420);
+    }
+  };
+
+  const getAngle = (clientX: number, clientY: number): number => {
+    const el = wheelRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.dataset.centerButton === 'true') return;
+    if (onAnyInteraction && target === wheelRef.current) {
+      onAnyInteraction();
+    }
+    draggingRef.current = true;
+    pointerCapturedRef.current = false;
+    totalMovedRef.current = 0;
+    accumulatedRef.current = 0;
+    lastAngleRef.current = getAngle(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    const angle = getAngle(e.clientX, e.clientY);
+    let delta = angle - lastAngleRef.current;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    lastAngleRef.current = angle;
+    accumulatedRef.current += delta;
+    totalMovedRef.current += Math.abs(delta);
+
+    if (totalMovedRef.current > 10) {
+      clearHoldTimers();
+      if (!pointerCapturedRef.current && wheelRef.current) {
+        try {
+          wheelRef.current.setPointerCapture(e.pointerId);
+          pointerCapturedRef.current = true;
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    while (accumulatedRef.current >= STEP_ANGLE_DEG) {
+      accumulatedRef.current -= STEP_ANGLE_DEG;
+      onAnyInteraction?.();
+      playWheelClick(clickerEnabled);
+      if (clickerEnabled) triggerHaptic(5);
+      onScroll(1);
+    }
+    while (accumulatedRef.current <= -STEP_ANGLE_DEG) {
+      accumulatedRef.current += STEP_ANGLE_DEG;
+      onAnyInteraction?.();
+      playWheelClick(clickerEnabled);
+      if (clickerEnabled) triggerHaptic(5);
+      onScroll(-1);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    clearHoldTimers();
+    if (pointerCapturedRef.current && wheelRef.current) {
+      try {
+        wheelRef.current.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    pointerCapturedRef.current = false;
+    draggingRef.current = false;
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    wheelScrollAccumRef.current += e.deltaY;
+    const threshold = 24;
+    if (Math.abs(wheelScrollAccumRef.current) >= threshold) {
+      const dir: 1 | -1 = wheelScrollAccumRef.current > 0 ? 1 : -1;
+      wheelScrollAccumRef.current = 0;
+      onAnyInteraction?.();
+      playWheelClick(clickerEnabled);
+      onScroll(dir);
+    }
+  };
+
+  const guardAction = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    clearHoldTimers();
+    if (wokeOnPressRef.current) {
+      wokeOnPressRef.current = false;
+      return;
+    }
+    if (longPressFiredRef.current) {
+      longPressFiredRef.current = false;
+      return;
+    }
+    if (totalMovedRef.current > 12) {
+      totalMovedRef.current = 0;
+      return;
+    }
+    playButtonTick(clickerEnabled);
+    if (clickerEnabled) triggerHaptic(10);
+    fn();
+  };
+
+  return (
+    <div className="flex flex-1 items-center justify-center py-2 select-none">
+      <div
+        ref={wheelRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerLeave={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        className="relative flex h-[min(284px,74vw)] w-[min(284px,74vw)] touch-none items-center justify-center rounded-full md:h-[236px] md:w-[236px]"
+        style={{
+          background: style.ring,
+          border: `1px solid ${style.border}`,
+        }}
+        role="group"
+        aria-label="iPod Click Wheel"
+      >
+        {/* Top: MENU */}
+        <button
+          type="button"
+          onPointerDown={() => startButtonHold('menu')}
+          onPointerUp={clearHoldTimers}
+          onPointerCancel={clearHoldTimers}
+          onClick={guardAction(onMenu)}
+          className="absolute top-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full text-[14px] font-bold tracking-[0.11em] transition-transform active:scale-95 md:text-[13px]"
+          style={{ color: style.label }}
+          aria-label="Menu"
+        >
+          MENU
+        </button>
+
+        {/* Right: Next / Fast-Forward */}
+        <button
+          type="button"
+          onPointerDown={() => startButtonHold('next')}
+          onPointerUp={clearHoldTimers}
+          onPointerCancel={clearHoldTimers}
+          onClick={guardAction(onNext)}
+          className="absolute top-1/2 right-[5%] flex h-[40%] w-[22%] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95"
+          style={{ color: style.label }}
+          aria-label="Next Track"
+        >
+          <FastForward size={20} weight="fill" className="md:h-[18px] md:w-[18px]" />
+        </button>
+
+        {/* Left: Prev / Rewind */}
+        <button
+          type="button"
+          onPointerDown={() => startButtonHold('prev')}
+          onPointerUp={clearHoldTimers}
+          onPointerCancel={clearHoldTimers}
+          onClick={guardAction(onPrev)}
+          className="absolute top-1/2 left-[5%] flex h-[40%] w-[22%] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95"
+          style={{ color: style.label }}
+          aria-label="Previous Track"
+        >
+          <Rewind size={20} weight="fill" className="md:h-[18px] md:w-[18px]" />
+        </button>
+
+        {/* Bottom: Play / Pause / Long-press Sleep */}
+        <button
+          type="button"
+          onPointerDown={() => startButtonHold('play')}
+          onPointerUp={clearHoldTimers}
+          onPointerCancel={clearHoldTimers}
+          onClick={guardAction(onPlayPause)}
+          className="absolute bottom-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center gap-0.5 rounded-full transition-transform active:scale-95"
+          style={{ color: style.label }}
+          aria-label="Play or Pause"
+        >
+          <Play size={14} weight="fill" />
+          <Pause size={14} weight="fill" />
+        </button>
+
+        {/* Center Select Button */}
+        <button
+          type="button"
+          data-center-button="true"
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            startButtonHold('select');
+          }}
+          onPointerUp={clearHoldTimers}
+          onPointerLeave={clearHoldTimers}
+          onPointerCancel={clearHoldTimers}
+          onClick={(e) => {
+            e.stopPropagation();
+            clearHoldTimers();
+            if (wokeOnPressRef.current) {
+              wokeOnPressRef.current = false;
+              return;
+            }
+            if (longPressFiredRef.current) {
+              longPressFiredRef.current = false;
+              return;
+            }
+            playButtonTick(clickerEnabled);
+            if (clickerEnabled) triggerHaptic(12);
+            onSelect();
+          }}
+          className="relative z-10 h-[36%] w-[36%] cursor-pointer rounded-full transition-transform active:scale-[0.96]"
+          style={{
+            background: style.center,
+            border: `1px solid ${style.border}`,
+          }}
+          aria-label="Select"
+        />
+      </div>
+    </div>
+  );
+};

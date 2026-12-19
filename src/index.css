@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (max-width: 767px) {
+    html,
+    body,
+    #root {
+      height: 100dvh;
+      overflow: hidden;
+      background: #16171a;
+    }
+  }
+
+  body {
+    font-family:
+      -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+      "Noto Sans KR", "Segoe UI", system-ui, sans-serif;
+    background: #0e1014;
+    color: #f4f4f5;
+    overflow-x: hidden;
+  }
+}
+
+/* iPod Classic LCD authentic metallic glossy scrollbar hiding */
+.ipod-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+.ipod-scroll {
+  scrollbar-width: none;
+}
+
+/* Clean flat solid matte hardware finishes (no gradients or stripes) */
+.ipod-chassis-silver {
+  background: #d4d7dc;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+}
+
+.ipod-chassis-black {
+  background: #24262b;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.55);
+}
+
+.ipod-chassis-u2 {
+  background: #151619;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.6);
+}
+
+.ipod-chassis-white {
+  background: #f4f5f7;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.42);
+}
+
+/* Iconic Apple Aqua selection bar */
+.ipod-aqua-selected {
+  background: linear-gradient(180deg, #5eb2ff 0%, #2f85f0 48%, #1a67d4 52%, #1d70e0 100%);
+  color: #ffffff;
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* Glossy metallic LCD status bar */
+.ipod-statusbar {
+  background: linear-gradient(180deg, #fbfcfd 0%, #dfe3e8 48%, #cdd2d8 52%, #d9dde2 100%);
+  border-bottom: 1px solid #9ea4ac;
+}
+
+/* Marquee animation for long track titles inside Now Playing */
+@keyframes ipod-marquee {
+  0%,
+  18% {
+    transform: translateX(0);
+  }
+  82%,
+  100% {
+    transform: translateX(calc(-100% + 145px));
+  }
+}
+
+.ipod-marquee {
+  display: inline-block;
+  white-space: nowrap;
+  animation: ipod-marquee 9s linear infinite alternate;
+}
+
+/* Horizontal screen transition */
+@keyframes ipod-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ipod-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.ipod-enter-push {
+  animation: ipod-slide-in-right 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ipod-enter-pop {
+  animation: ipod-slide-in-left 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Skeletal loading shimmer for Service Hub */
+@keyframes shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.09) 50%, rgba(255, 255, 255, 0.04) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite;
+}
+
+.desk-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+.desk-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.desk-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+.desk-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+/* Subtle reflection on Cover Flow */
+.coverflow-reflect {
+  -webkit-box-reflect: below 2px linear-gradient(transparent 62%, rgba(255, 255, 255, 0.26));
+}
+
+.lcd-font {
+  font-family:
+    "SF Pro Text", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic",
+    "Segoe UI", sans-serif;
+}
+
+/* Mobile full-bleed: remove shadows completely for pure flat solid metal */
+@media (max-width: 767px) {
+  .ipod-chassis-silver,
+  .ipod-chassis-black,
+  .ipod-chassis-u2,
+  .ipod-chassis-white {
+    box-shadow: none;
+  }
+}
+
+.ipod-safe-top {
+  padding-top: max(14px, env(safe-area-inset-top));
+}
+
+.ipod-safe-bottom {
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+}
+
+@keyframes sheet-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.mobile-sheet-enter {
+  animation: sheet-slide-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Authentic 3-flash On-The-Go blink animation */
+@keyframes ipod-row-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+.ipod-blink {
+  animation: ipod-row-blink 180ms ease-in-out 3;
+}
+
+@keyframes ipod-caret {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.ipod-caret {
+  animation: ipod-caret 1s step-end infinite;
+}
