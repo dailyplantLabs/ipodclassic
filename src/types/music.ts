@@ -19,7 +19,9 @@ export type RepeatMode = 'off' | 'one' | 'all';
 
 export type Language = 'ko' | 'en';
 
-export type BacklightTimer = 'always' | '15s' | '30s';
+export type BacklightTimer = 'always' | '5s' | '10s' | '20s' | 'off';
+
+export type BrightnessLevel = 100 | 75 | 50 | 25;
 
 export type HapticLevel = 'off' | 'light' | 'medium' | 'strong';
 
@@ -59,6 +61,7 @@ export interface IPodSettings {
   volume: number;
   showHubButton: boolean;
   backlightTimer: BacklightTimer;
+  brightness: BrightnessLevel;
   hapticLevel: HapticLevel;
 }
 

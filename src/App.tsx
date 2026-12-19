@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, SidebarSimple, X } from '@phosphor-icons/react';
 import type {
   BacklightTimer,
+  BrightnessLevel,
   EQPreset,
   HapticLevel,
   IPodSettings,
@@ -23,6 +24,7 @@ import {
   t,
 } from './i18n/strings';
 import { triggerHaptic } from './audio/haptics';
+import { useBatteryStatus } from './hooks/useBatteryStatus';
 import { usePlaybackEngine } from './audio/usePlaybackEngine';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
@@ -72,13 +74,15 @@ const DEFAULT_SETTINGS: IPodSettings = {
   volume: 0.72,
   showHubButton: false,
   backlightTimer: 'always',
+  brightness: 100,
   hapticLevel: 'medium',
 };
 
 const THEME_ORDER: IPodTheme[] = ['silver', 'black', 'u2', 'white'];
 const EQ_ORDER: EQPreset[] = ['flat', 'bass', 'acoustic', 'electronic', 'late-night'];
 const REPEAT_ORDER: RepeatMode[] = ['off', 'all', 'one'];
-const BACKLIGHT_ORDER: BacklightTimer[] = ['always', '15s', '30s'];
+const BACKLIGHT_ORDER: BacklightTimer[] = ['always', '5s', '10s', '20s', 'off'];
+const BRIGHTNESS_ORDER: BrightnessLevel[] = [100, 75, 50, 25];
 const HAPTIC_ORDER: HapticLevel[] = ['off', 'light', 'medium', 'strong'];
 
 const KOREAN_INITIALS = [
@@ -173,6 +177,7 @@ export function App() {
   const [showInstallModal, setShowInstallModal] = useState(false);
 
   const { canPromptInstall, isInstalled, isIos, triggerInstall } = usePwaInstall();
+  const battery = useBatteryStatus();
 
   // Timers & refs for authentic physics
   const scrollTimesRef = useRef<number[]>([]);
@@ -265,15 +270,24 @@ export function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  // Backlight timer management
+  // Backlight timer management (supports always, 5s, 10s, 20s, and off)
   const resetBacklightTimer = useCallback(() => {
-    setIsBacklightDimmed(false);
     if (backlightTimerRef.current !== null) {
       window.clearTimeout(backlightTimerRef.current);
       backlightTimerRef.current = null;
     }
+    if (settings.backlightTimer === 'off') {
+      setIsBacklightDimmed(true);
+      return;
+    }
+    setIsBacklightDimmed(false);
     if (settings.backlightTimer === 'always') return;
-    const ms = settings.backlightTimer === '15s' ? 15_000 : 30_000;
+    const ms =
+      settings.backlightTimer === '5s'
+        ? 5_000
+        : settings.backlightTimer === '10s'
+          ? 10_000
+          : 20_000;
     backlightTimerRef.current = window.setTimeout(() => {
       setIsBacklightDimmed(true);
     }, ms);
@@ -935,6 +949,11 @@ export function App() {
           label: strings.backlight,
           subValue: BACKLIGHT_LABELS[settings.backlightTimer][settings.language],
         },
+        {
+          id: 'brightness',
+          label: strings.brightness,
+          subValue: `${settings.brightness}%`,
+        },
         { id: 'eq', label: strings.eq, subValue: EQ_LABELS[settings.eqPreset][settings.language] },
         { id: 'shuffle', label: strings.shuffle, subValue: settings.shuffle ? strings.on : strings.off },
         { id: 'repeat', label: strings.repeat, subValue: REPEAT_LABELS[settings.repeat][settings.language] },
@@ -949,8 +968,14 @@ export function App() {
       ];
     }
     if (type === 'about') {
+      const batLabel = battery.supported
+        ? `${Math.round(battery.level * 100)}%${battery.charging ? ' (충전 중)' : ''}`
+        : settings.language === 'ko'
+          ? '브라우저 제한'
+          : 'Limited';
       return [
         { id: 'model', label: 'Model', subValue: 'iPod Classic Web' },
+        { id: 'battery', label: 'Battery', subValue: batLabel },
         { id: 'capacity', label: 'Library', subValue: `${allTracks.length} ${strings.tracks}` },
         { id: 'backend', label: 'API Bridge', subValue: connection.backendOnline ? 'Online' : 'Offline' },
         { id: 'ytdlp', label: 'yt-dlp', subValue: connection.ytdlpVersion || '-' },
@@ -962,6 +987,9 @@ export function App() {
     allPlaylists,
     allTracks,
     artists,
+    battery.charging,
+    battery.level,
+    battery.supported,
     canPromptInstall,
     connection.backendOnline,
     connection.ytdlpVersion,
@@ -1345,11 +1373,15 @@ export function App() {
           const next =
             HAPTIC_ORDER[(HAPTIC_ORDER.indexOf(settings.hapticLevel) + 1) % HAPTIC_ORDER.length];
           updateSettings({ hapticLevel: next });
-          triggerHaptic(next, 'tap');
+          triggerHaptic(next, 'confirm');
         } else if (row.id === 'backlight') {
           const next =
             BACKLIGHT_ORDER[(BACKLIGHT_ORDER.indexOf(settings.backlightTimer) + 1) % BACKLIGHT_ORDER.length];
           updateSettings({ backlightTimer: next });
+        } else if (row.id === 'brightness') {
+          const next =
+            BRIGHTNESS_ORDER[(BRIGHTNESS_ORDER.indexOf(settings.brightness) + 1) % BRIGHTNESS_ORDER.length];
+          updateSettings({ brightness: next });
         } else if (row.id === 'eq') {
           const next = EQ_ORDER[(EQ_ORDER.indexOf(settings.eqPreset) + 1) % EQ_ORDER.length];
           updateSettings({ eqPreset: next });
@@ -1491,6 +1523,7 @@ export function App() {
             currentTrack={playback.currentTrack}
             theme={settings.theme}
             onItemClick={(idx) => {
+              resetBacklightTimer();
               triggerHaptic(settings.hapticLevel, 'tap');
               updateCurrentIndex(idx);
               executeSelectAt(idx);
@@ -1571,6 +1604,7 @@ export function App() {
           quickScrollLetter={quickScrollLetter}
           blinkingRowId={blinkingRowId}
           onRowClick={(idx) => {
+            resetBacklightTimer();
             triggerHaptic(settings.hapticLevel, 'tap');
             updateCurrentIndex(idx);
             executeSelectAt(idx);
@@ -1651,6 +1685,9 @@ export function App() {
             theme={settings.theme}
             clickerEnabled={settings.clickerEnabled}
             hapticLevel={settings.hapticLevel}
+            brightness={settings.brightness}
+            batteryLevel={battery.level}
+            batteryCharging={battery.charging}
             statusTitle={currentScreen.title}
             isPlaying={playback.isPlaying}
             hasTrack={Boolean(playback.currentTrack)}

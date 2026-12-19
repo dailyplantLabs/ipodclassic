@@ -16,8 +16,10 @@ export const HAPTIC_LABELS: Record<HapticLevel, { ko: string; en: string }> = {
 
 export const BACKLIGHT_LABELS: Record<BacklightTimer, { ko: string; en: string }> = {
   always: { ko: '항상 켬', en: 'Always On' },
-  '15s': { ko: '15초', en: '15 Sec' },
-  '30s': { ko: '30초', en: '30 Sec' },
+  '5s': { ko: '5초', en: '5 Sec' },
+  '10s': { ko: '10초', en: '10 Sec' },
+  '20s': { ko: '20초', en: '20 Sec' },
+  off: { ko: '끔', en: 'Off' },
 };
 
 export const THEME_LABELS: Record<IPodTheme, { ko: string; en: string }> = {
@@ -107,6 +109,7 @@ const dict = {
     installed: '설치됨',
     installGuide: '설치 안내',
     backlight: '백라이트',
+    brightness: '밝기',
     onTheGo: 'On-The-Go',
     addedOnTheGo: 'On-The-Go에 추가됨',
     sleepHint: '길게 눌러 잠자기 / 깨우기',
@@ -188,6 +191,7 @@ const dict = {
     installed: 'Installed',
     installGuide: 'Guide',
     backlight: 'Backlight',
+    brightness: 'Brightness',
     onTheGo: 'On-The-Go',
     addedOnTheGo: 'Added to On-The-Go',
     sleepHint: 'Hold to Sleep / Wake',

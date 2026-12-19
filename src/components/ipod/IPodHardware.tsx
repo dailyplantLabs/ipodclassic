@@ -1,13 +1,16 @@
 import React from 'react';
 import { ClickWheel } from './ClickWheel';
 import { StatusBar } from './StatusBar';
-import type { HapticLevel, IPodTheme, StreamingService } from '../../types/music';
+import type { BrightnessLevel, HapticLevel, IPodTheme, StreamingService } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 
 interface IPodHardwareProps {
   theme: IPodTheme;
   clickerEnabled: boolean;
   hapticLevel: HapticLevel;
+  brightness?: BrightnessLevel;
+  batteryLevel?: number;
+  batteryCharging?: boolean;
   statusTitle: string;
   isPlaying: boolean;
   hasTrack: boolean;
@@ -34,6 +37,9 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
   theme,
   clickerEnabled,
   hapticLevel,
+  brightness = 100,
+  batteryLevel = 0.85,
+  batteryCharging = false,
   statusTitle,
   isPlaying,
   hasTrack,
@@ -65,19 +71,32 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
       >
         {/* Recessed Black LCD Bezel (4:3, crisp & centered) */}
         <div className="relative mx-auto flex aspect-[4/3] max-h-[44dvh] w-full max-w-[420px] shrink-0 flex-col overflow-hidden rounded-[14px] border-[4px] border-zinc-950 bg-black p-[4px] md:aspect-auto md:h-[268px] md:max-h-none md:max-w-none md:rounded-[12px] md:border-[3px]">
-          {/* Crisp 4:3 LCD Screen with Backlight Dim & Sleep Simulation */}
+          {/* Crisp 4:3 LCD Screen with Real Backlight Dim, Brightness & Sleep Simulation */}
           <div
-            className={`lcd-font relative flex h-full w-full flex-col overflow-hidden rounded-[7px] bg-white transition-[filter] duration-700 md:rounded-[6px] ${
-              isBacklightDimmed && !isSleeping ? 'brightness-[0.42]' : 'brightness-100'
-            }`}
+            className="lcd-font relative flex h-full w-full flex-col overflow-hidden rounded-[7px] bg-white transition-[filter] duration-500 md:rounded-[6px]"
+            style={{
+              filter:
+                isBacklightDimmed && !isSleeping
+                  ? 'brightness(0.36) saturate(0.28) contrast(0.92)'
+                  : `brightness(${brightness / 100})`,
+            }}
           >
             <StatusBar
               title={statusTitle}
               isPlaying={isPlaying}
               hasTrack={hasTrack}
               activeService={activeService}
+              batteryLevel={batteryLevel}
+              batteryCharging={batteryCharging}
             />
             <div className="relative flex-1 overflow-hidden">{children}</div>
+
+            {/* Unlit transreflective backlight-off tint overlay */}
+            <div
+              className={`pointer-events-none absolute inset-0 z-20 bg-slate-950/35 transition-opacity duration-500 ${
+                isBacklightDimmed && !isSleeping ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
 
             {/* Sleep Mode unlit LCD overlay */}
             <div

@@ -4,63 +4,73 @@ export type HapticKind = 'tick' | 'tap' | 'confirm';
 
 const VIBRATE_PATTERNS: Record<Exclude<HapticLevel, 'off'>, Record<HapticKind, number | number[]>> = {
   light: {
-    tick: 4,
-    tap: 8,
-    confirm: [8, 28, 12],
+    tick: 12,
+    tap: 18,
+    confirm: [16, 35, 22],
   },
   medium: {
-    tick: 8,
-    tap: 14,
-    confirm: [12, 32, 18],
+    tick: 22,
+    tap: 32,
+    confirm: [26, 40, 38],
   },
   strong: {
-    tick: 14,
-    tap: 22,
-    confirm: [18, 36, 26],
+    tick: 35,
+    tap: 50,
+    confirm: [40, 45, 58],
   },
 };
 
 let iosSwitchLabel: HTMLLabelElement | null = null;
+let lastTickAt = 0;
 
-function triggerIosTapticFallback(): void {
-  if (typeof document === 'undefined') return;
-  if (!iosSwitchLabel) {
-    const id = 'ipod-ios-haptic-switch';
-    const label = document.createElement('label');
-    label.htmlFor = id;
-    label.setAttribute('aria-hidden', 'true');
-    label.style.position = 'fixed';
-    label.style.left = '-9999px';
-    label.style.top = '-9999px';
-    label.style.width = '1px';
-    label.style.height = '1px';
-    label.style.opacity = '0';
-    label.style.pointerEvents = 'none';
-
-    const input = document.createElement('input');
-    input.id = id;
-    input.type = 'checkbox';
-    input.setAttribute('switch', '');
-    input.tabIndex = -1;
-    input.setAttribute('aria-hidden', 'true');
-
-    label.appendChild(input);
-    document.body.appendChild(label);
-    iosSwitchLabel = label;
+function ensureIosTapticSwitch(): HTMLLabelElement | null {
+  if (typeof document === 'undefined') return null;
+  if (iosSwitchLabel && document.body.contains(iosSwitchLabel)) {
+    return iosSwitchLabel;
   }
-  iosSwitchLabel.click();
+  const id = 'ipod-ios-haptic-switch';
+  const label = document.createElement('label');
+  label.htmlFor = id;
+  label.setAttribute('aria-hidden', 'true');
+  // Keep inside viewport so iOS Safari 17.4+ does not suppress Taptic feedback on offscreen elements
+  label.style.position = 'fixed';
+  label.style.right = '0px';
+  label.style.bottom = '0px';
+  label.style.width = '2px';
+  label.style.height = '2px';
+  label.style.opacity = '0.001';
+  label.style.pointerEvents = 'none';
+  label.style.zIndex = '-1';
+
+  const input = document.createElement('input');
+  input.id = id;
+  input.type = 'checkbox';
+  input.setAttribute('switch', '');
+  input.tabIndex = -1;
+  input.setAttribute('aria-hidden', 'true');
+
+  label.appendChild(input);
+  document.body.appendChild(label);
+  iosSwitchLabel = label;
+  return label;
 }
 
 export function triggerHaptic(level: HapticLevel, kind: HapticKind = 'tick'): void {
   if (level === 'off') return;
+  if (kind === 'tick') {
+    const now = performance.now();
+    if (now - lastTickAt < 35) return;
+    lastTickAt = now;
+  }
+
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       const ok = navigator.vibrate(VIBRATE_PATTERNS[level][kind]);
       if (ok) return;
     }
-    // iOS Safari 17.4+ native Taptic Engine fallback via hidden switch input
+    // iOS Safari 17.4+ native Taptic Engine fallback via in-viewport hidden switch control
     if (typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)) {
-      triggerIosTapticFallback();
+      ensureIosTapticSwitch()?.click();
     }
   } catch {
     // ignore unsupported environments
