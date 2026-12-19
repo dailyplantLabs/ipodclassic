@@ -1,4 +1,18 @@
-import type { BacklightTimer, EQPreset, IPodTheme, Language, RepeatMode } from '../types/music';
+import type {
+  BacklightTimer,
+  EQPreset,
+  HapticLevel,
+  IPodTheme,
+  Language,
+  RepeatMode,
+} from '../types/music';
+
+export const HAPTIC_LABELS: Record<HapticLevel, { ko: string; en: string }> = {
+  off: { ko: '끔', en: 'Off' },
+  light: { ko: '약하게', en: 'Light' },
+  medium: { ko: '보통', en: 'Medium' },
+  strong: { ko: '강하게', en: 'Strong' },
+};
 
 export const BACKLIGHT_LABELS: Record<BacklightTimer, { ko: string; en: string }> = {
   always: { ko: '항상 켬', en: 'Always On' },
@@ -46,6 +60,7 @@ const dict = {
     off: '끔',
     finish: '바디 마감',
     clicker: '클릭 휠 소리',
+    haptics: '햅틱 반응',
     eq: '이퀄라이저',
     shuffle: '임의 재생',
     repeat: '반복',
@@ -126,6 +141,7 @@ const dict = {
     off: 'Off',
     finish: 'Finish',
     clicker: 'Clicker',
+    haptics: 'Haptics',
     eq: 'EQ',
     shuffle: 'Shuffle',
     repeat: 'Repeat',

@@ -3,6 +3,7 @@ import { Keyboard, SidebarSimple, X } from '@phosphor-icons/react';
 import type {
   BacklightTimer,
   EQPreset,
+  HapticLevel,
   IPodSettings,
   IPodTheme,
   MenuScreen,
@@ -13,7 +14,15 @@ import type {
   Track,
 } from './types/music';
 import { SERVICE_META, STARTER_PLAYLISTS, STARTER_TRACKS } from './data/starterLibrary';
-import { BACKLIGHT_LABELS, EQ_LABELS, REPEAT_LABELS, THEME_LABELS, t } from './i18n/strings';
+import {
+  BACKLIGHT_LABELS,
+  EQ_LABELS,
+  HAPTIC_LABELS,
+  REPEAT_LABELS,
+  THEME_LABELS,
+  t,
+} from './i18n/strings';
+import { triggerHaptic } from './audio/haptics';
 import { usePlaybackEngine } from './audio/usePlaybackEngine';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
@@ -63,12 +72,14 @@ const DEFAULT_SETTINGS: IPodSettings = {
   volume: 0.72,
   showHubButton: false,
   backlightTimer: 'always',
+  hapticLevel: 'medium',
 };
 
 const THEME_ORDER: IPodTheme[] = ['silver', 'black', 'u2', 'white'];
 const EQ_ORDER: EQPreset[] = ['flat', 'bass', 'acoustic', 'electronic', 'late-night'];
 const REPEAT_ORDER: RepeatMode[] = ['off', 'all', 'one'];
 const BACKLIGHT_ORDER: BacklightTimer[] = ['always', '15s', '30s'];
+const HAPTIC_ORDER: HapticLevel[] = ['off', 'light', 'medium', 'strong'];
 
 const KOREAN_INITIALS = [
   'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ',
@@ -915,6 +926,11 @@ export function App() {
         { id: 'theme', label: strings.finish, subValue: THEME_LABELS[settings.theme][settings.language] },
         { id: 'clicker', label: strings.clicker, subValue: settings.clickerEnabled ? strings.on : strings.off },
         {
+          id: 'haptics',
+          label: strings.haptics,
+          subValue: HAPTIC_LABELS[settings.hapticLevel][settings.language],
+        },
+        {
           id: 'backlight',
           label: strings.backlight,
           subValue: BACKLIGHT_LABELS[settings.backlightTimer][settings.language],
@@ -1325,6 +1341,11 @@ export function App() {
           updateSettings({ theme: next });
         } else if (row.id === 'clicker') {
           updateSettings({ clickerEnabled: !settings.clickerEnabled });
+        } else if (row.id === 'haptics') {
+          const next =
+            HAPTIC_ORDER[(HAPTIC_ORDER.indexOf(settings.hapticLevel) + 1) % HAPTIC_ORDER.length];
+          updateSettings({ hapticLevel: next });
+          triggerHaptic(next, 'tap');
         } else if (row.id === 'backlight') {
           const next =
             BACKLIGHT_ORDER[(BACKLIGHT_ORDER.indexOf(settings.backlightTimer) + 1) % BACKLIGHT_ORDER.length];
@@ -1470,6 +1491,7 @@ export function App() {
             currentTrack={playback.currentTrack}
             theme={settings.theme}
             onItemClick={(idx) => {
+              triggerHaptic(settings.hapticLevel, 'tap');
               updateCurrentIndex(idx);
               executeSelectAt(idx);
             }}
@@ -1549,6 +1571,7 @@ export function App() {
           quickScrollLetter={quickScrollLetter}
           blinkingRowId={blinkingRowId}
           onRowClick={(idx) => {
+            triggerHaptic(settings.hapticLevel, 'tap');
             updateCurrentIndex(idx);
             executeSelectAt(idx);
           }}
@@ -1627,6 +1650,7 @@ export function App() {
           <IPodHardware
             theme={settings.theme}
             clickerEnabled={settings.clickerEnabled}
+            hapticLevel={settings.hapticLevel}
             statusTitle={currentScreen.title}
             isPlaying={playback.isPlaying}
             hasTrack={Boolean(playback.currentTrack)}

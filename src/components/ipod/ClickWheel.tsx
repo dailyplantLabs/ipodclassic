@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import { FastForward, Pause, Play, Rewind } from '@phosphor-icons/react';
-import type { IPodTheme } from '../../types/music';
+import type { HapticLevel, IPodTheme } from '../../types/music';
 import { playButtonTick, playWheelClick } from '../../audio/clickerSound';
+import { triggerHaptic } from '../../audio/haptics';
 
 interface ClickWheelProps {
   theme: IPodTheme;
   clickerEnabled: boolean;
+  hapticLevel: HapticLevel;
   onScroll: (dir: 1 | -1) => void;
   onMenu: () => void;
   onMenuLongPress?: () => void;
@@ -51,19 +53,10 @@ const WHEEL_STYLE: Record<
 
 const STEP_ANGLE_DEG = 22;
 
-function triggerHaptic(ms: number) {
-  try {
-    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate(ms);
-    }
-  } catch {
-    // ignore
-  }
-}
-
 export const ClickWheel: React.FC<ClickWheelProps> = ({
   theme,
   clickerEnabled,
+  hapticLevel,
   onScroll,
   onMenu,
   onMenuLongPress,
@@ -117,7 +110,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
         if (totalMovedRef.current > 10) return;
         longPressFiredRef.current = true;
         playButtonTick(clickerEnabled);
-        if (clickerEnabled) triggerHaptic(18);
+        triggerHaptic(hapticLevel, 'confirm');
         onMenuLongPress();
       }, 650);
     } else if (kind === 'play' && onPlayPauseLongPress) {
@@ -125,14 +118,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
         if (totalMovedRef.current > 10) return;
         longPressFiredRef.current = true;
         playButtonTick(clickerEnabled);
-        if (clickerEnabled) triggerHaptic(24);
+        triggerHaptic(hapticLevel, 'confirm');
         onPlayPauseLongPress();
       }, 1400);
     } else if (kind === 'select' && onSelectLongPress) {
       longPressTimerRef.current = window.setTimeout(() => {
         longPressFiredRef.current = true;
         playButtonTick(clickerEnabled);
-        if (clickerEnabled) triggerHaptic(18);
+        triggerHaptic(hapticLevel, 'confirm');
         onSelectLongPress();
       }, 650);
     } else if ((kind === 'next' || kind === 'prev') && onSeekHold) {
@@ -196,14 +189,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
       accumulatedRef.current -= STEP_ANGLE_DEG;
       onAnyInteraction?.();
       playWheelClick(clickerEnabled);
-      if (clickerEnabled) triggerHaptic(5);
+      triggerHaptic(hapticLevel, 'tick');
       onScroll(1);
     }
     while (accumulatedRef.current <= -STEP_ANGLE_DEG) {
       accumulatedRef.current += STEP_ANGLE_DEG;
       onAnyInteraction?.();
       playWheelClick(clickerEnabled);
-      if (clickerEnabled) triggerHaptic(5);
+      triggerHaptic(hapticLevel, 'tick');
       onScroll(-1);
     }
   };
@@ -250,7 +243,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
       return;
     }
     playButtonTick(clickerEnabled);
-    if (clickerEnabled) triggerHaptic(10);
+    triggerHaptic(hapticLevel, 'tap');
     fn();
   };
 
@@ -352,7 +345,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
               return;
             }
             playButtonTick(clickerEnabled);
-            if (clickerEnabled) triggerHaptic(12);
+            triggerHaptic(hapticLevel, 'tap');
             onSelect();
           }}
           className="relative z-10 h-[36%] w-[36%] cursor-pointer rounded-full transition-transform active:scale-[0.96]"

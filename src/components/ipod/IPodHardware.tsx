@@ -1,12 +1,13 @@
 import React from 'react';
 import { ClickWheel } from './ClickWheel';
 import { StatusBar } from './StatusBar';
-import type { IPodTheme, StreamingService } from '../../types/music';
+import type { HapticLevel, IPodTheme, StreamingService } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 
 interface IPodHardwareProps {
   theme: IPodTheme;
   clickerEnabled: boolean;
+  hapticLevel: HapticLevel;
   statusTitle: string;
   isPlaying: boolean;
   hasTrack: boolean;
@@ -32,6 +33,7 @@ interface IPodHardwareProps {
 export const IPodHardware: React.FC<IPodHardwareProps> = ({
   theme,
   clickerEnabled,
+  hapticLevel,
   statusTitle,
   isPlaying,
   hasTrack,
@@ -90,6 +92,7 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
         <ClickWheel
           theme={theme}
           clickerEnabled={clickerEnabled}
+          hapticLevel={hapticLevel}
           onScroll={onScroll}
           onMenu={onMenu}
           onMenuLongPress={onMenuLongPress}

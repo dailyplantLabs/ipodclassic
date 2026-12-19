@@ -21,6 +21,8 @@ export type Language = 'ko' | 'en';
 
 export type BacklightTimer = 'always' | '15s' | '30s';
 
+export type HapticLevel = 'off' | 'light' | 'medium' | 'strong';
+
 export interface Track {
   id: string;
   service: StreamingService;
@@ -57,6 +59,7 @@ export interface IPodSettings {
   volume: number;
   showHubButton: boolean;
   backlightTimer: BacklightTimer;
+  hapticLevel: HapticLevel;
 }
 
 export type MenuScreenType =
