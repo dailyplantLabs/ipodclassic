@@ -71,9 +71,9 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
       >
         {/* Recessed Black LCD Bezel (4:3, crisp & centered) */}
         <div className="relative mx-auto flex aspect-[4/3] max-h-[44dvh] w-full max-w-[420px] shrink-0 flex-col overflow-hidden rounded-[14px] border-[4px] border-zinc-950 bg-black p-[4px] md:aspect-auto md:h-[268px] md:max-h-none md:max-w-none md:rounded-[12px] md:border-[3px]">
-          {/* Crisp 4:3 LCD Screen with Real Backlight Dim, Brightness & Sleep Simulation */}
+          {/* Crisp 4:3 LCD Screen — Wheel-only operation (non-touchable), with Backlight Dim, Brightness & Sleep */}
           <div
-            className="lcd-font relative flex h-full w-full flex-col overflow-hidden rounded-[7px] bg-white transition-[filter] duration-500 md:rounded-[6px]"
+            className="lcd-font pointer-events-none relative flex h-full w-full flex-col overflow-hidden rounded-[7px] bg-white select-none transition-[filter] duration-500 md:rounded-[6px]"
             style={{
               filter:
                 isBacklightDimmed && !isSleeping

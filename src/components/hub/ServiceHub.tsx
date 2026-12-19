@@ -9,10 +9,10 @@ import {
   Plus,
   Queue,
   Radio,
+  SquaresFour,
   Trash,
   WarningCircle,
   X,
-  SquaresFour,
 } from '@phosphor-icons/react';
 import type {
   IPodSettings,
@@ -27,6 +27,7 @@ import {
   saveSpotifyClientId,
   startSpotifyPkceLogin,
 } from '../../services/spotifyAuth';
+import { getThemeTokens } from '../../theme/themeTokens';
 
 export type HubTab = 'search' | 'connect' | 'queue';
 
@@ -116,6 +117,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [ytKeySavedMsg, setYtKeySavedMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const tk = getThemeTokens(settings.theme);
 
   const handleImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,33 +234,48 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
     <aside
       className={
         isMobileSheet
-          ? 'mobile-sheet-enter flex h-[84dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl border-t border-white/15 bg-[#12151d]/96 shadow-2xl backdrop-blur-2xl'
-          : 'flex h-[620px] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#14171f]/85 shadow-2xl backdrop-blur-xl'
+          ? 'mobile-sheet-enter flex h-[84dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl border-t shadow-2xl'
+          : 'flex h-[600px] w-full max-w-[460px] flex-col overflow-hidden rounded-2xl border shadow-xl'
       }
+      style={{
+        backgroundColor: tk.hubBg,
+        borderColor: tk.border,
+        color: tk.text,
+      }}
     >
       {isMobileSheet && (
         <div className="flex shrink-0 justify-center pt-2.5 pb-1">
-          <div className="h-1 w-10 rounded-full bg-white/25" />
+          <div
+            className="h-1 w-10 rounded-full"
+            style={{ backgroundColor: tk.isLight ? 'rgba(24,26,31,0.22)' : 'rgba(255,255,255,0.24)' }}
+          />
         </div>
       )}
-      {/* Top Tabs */}
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+
+      {/* Top Header */}
+      <div
+        className="flex items-center justify-between border-b px-4 py-3"
+        style={{ borderColor: tk.border }}
+      >
         <div className="flex items-center gap-2">
-          <MusicNotes size={18} weight="fill" className="text-sky-400" />
-          <h2 className="text-sm font-bold tracking-tight text-white">{strings.hubTitle}</h2>
+          <MusicNotes size={18} weight="fill" style={{ color: tk.accent }} />
+          <h2 className="text-sm font-bold tracking-tight" style={{ color: tk.text }}>
+            {strings.hubTitle}
+          </h2>
         </div>
         <div className="flex items-center gap-2">
           <span
-            className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              connection.backendOnline
-                ? 'bg-emerald-500/15 text-emerald-300'
-                : 'bg-sky-500/15 text-sky-300'
-            }`}
+            className="flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+            style={{
+              backgroundColor: connection.backendOnline ? tk.statusOkBg : tk.statusInfoBg,
+              color: connection.backendOnline ? tk.statusOkText : tk.statusInfoText,
+            }}
           >
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                connection.backendOnline ? 'bg-emerald-400' : 'bg-sky-400'
-              }`}
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: connection.backendOnline ? tk.statusOkText : tk.accent,
+              }}
             />
             {connection.backendOnline ? 'API Connected' : 'Web Mode'}
           </span>
@@ -265,7 +283,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="cursor-pointer rounded-full bg-white/10 p-1.5 text-zinc-200 hover:bg-white/20"
+              className="cursor-pointer rounded-full p-1.5 transition-opacity hover:opacity-80"
+              style={{ backgroundColor: tk.pillBg, color: tk.text }}
               aria-label="Close Service Hub"
             >
               <X size={15} weight="bold" />
@@ -275,7 +294,10 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       </div>
 
       {/* Tab Switcher */}
-      <div className="grid grid-cols-3 gap-1 border-b border-white/10 bg-black/20 p-1.5">
+      <div
+        className="grid grid-cols-3 gap-1 border-b p-1.5"
+        style={{ backgroundColor: tk.hubSubtleBg, borderColor: tk.border }}
+      >
         {(
           [
             { id: 'search', label: strings.hubTabSearch, icon: MagnifyingGlass },
@@ -289,11 +311,12 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               key={id}
               type="button"
               onClick={() => onTabChange(id)}
-              className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/35'
-                  : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200'
-              }`}
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-xs font-semibold transition-colors"
+              style={{
+                backgroundColor: active ? tk.accentSoft : 'transparent',
+                color: active ? tk.accentText : tk.textMuted,
+                borderColor: active ? tk.accentBorder : 'transparent',
+              }}
             >
               <Icon size={14} weight={active ? 'bold' : 'regular'} />
               <span className="truncate">{label}</span>
@@ -315,11 +338,12 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                     key={st.id}
                     type="button"
                     onClick={() => onSearchServiceChange(st.id)}
-                    className={`flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
-                      active
-                        ? 'bg-white/15 text-white ring-1 ring-white/25'
-                        : 'bg-white/5 text-zinc-400 hover:bg-white/10 hover:text-zinc-200'
-                    }`}
+                    className="flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                    style={{
+                      backgroundColor: active ? tk.accentSoft : tk.pillBg,
+                      color: active ? tk.accentText : tk.textMuted,
+                      borderColor: active ? tk.accentBorder : 'transparent',
+                    }}
                   >
                     <span
                       className="h-2 w-2 rounded-full"
@@ -344,19 +368,32 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                 value={searchQuery}
                 onChange={(e) => onSearchQueryChange(e.target.value)}
                 placeholder={strings.searchPlaceholder}
-                className="flex-1 rounded-lg border border-white/12 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+                className="flex-1 rounded-lg border px-3 py-2 text-xs focus:outline-none"
+                style={{
+                  backgroundColor: tk.inputBg,
+                  borderColor: tk.border,
+                  color: tk.text,
+                }}
               />
               <button
                 type="submit"
                 disabled={isSearching}
-                className="shrink-0 cursor-pointer rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-400 disabled:opacity-50"
+                className="shrink-0 cursor-pointer rounded-lg px-3.5 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
+                style={{ backgroundColor: tk.buttonBg, color: tk.buttonText }}
               >
                 {isSearching ? strings.searching : strings.searchBtn}
               </button>
             </form>
 
             {searchError && (
-              <div className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-200">
+              <div
+                className="flex items-start gap-2 rounded-lg border p-2.5 text-xs"
+                style={{
+                  borderColor: 'rgba(225, 29, 72, 0.35)',
+                  backgroundColor: tk.isLight ? 'rgba(225, 29, 72, 0.08)' : 'rgba(225, 29, 72, 0.14)',
+                  color: tk.isLight ? '#be123c' : '#fecdd3',
+                }}
+              >
                 <WarningCircle size={15} className="mt-0.5 shrink-0" />
                 <span>{searchError}</span>
               </div>
@@ -366,7 +403,12 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               <button
                 type="button"
                 onClick={onOpenSearchCoverFlow}
-                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 transition-colors hover:bg-sky-500/25"
+                className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90"
+                style={{
+                  borderColor: tk.accentBorder,
+                  backgroundColor: tk.accentSoft,
+                  color: tk.accentText,
+                }}
               >
                 <SquaresFour size={14} weight="fill" />
                 Cover Flow로 자켓 보기 ({searchResults.length})
@@ -379,7 +421,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                 Array.from({ length: 5 }).map((_, i) => (
                   <div
                     key={i}
-                    className="flex items-center gap-3 rounded-xl border border-white/5 bg-white/[0.02] p-2.5"
+                    className="flex items-center gap-3 rounded-xl border p-2.5"
+                    style={{ borderColor: tk.border, backgroundColor: tk.cardBg }}
                   >
                     <div className="skeleton-shimmer h-11 w-11 shrink-0 rounded-lg" />
                     <div className="flex-1 space-y-2">
@@ -389,9 +432,14 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                   </div>
                 ))
               ) : searchResults.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-white/10 py-10 text-center">
-                  <Radio size={26} className="mb-2 text-zinc-600" />
-                  <p className="text-xs text-zinc-400">{strings.noResults}</p>
+                <div
+                  className="flex flex-col items-center justify-center rounded-xl border border-dashed py-10 text-center"
+                  style={{ borderColor: tk.border }}
+                >
+                  <Radio size={26} className="mb-2" style={{ color: tk.textMuted }} />
+                  <p className="text-xs" style={{ color: tk.textMuted }}>
+                    {strings.noResults}
+                  </p>
                   <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                     {['NewJeans', 'City Pop', 'Lo-Fi Beats', 'Jazz Piano'].map((preset) => (
                       <button
@@ -401,7 +449,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                           onSearchQueryChange(preset);
                           onRunSearch(preset);
                         }}
-                        className="cursor-pointer rounded-full bg-white/8 px-2.5 py-1 text-[11px] font-medium text-zinc-300 hover:bg-white/15"
+                        className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium transition-opacity hover:opacity-80"
+                        style={{ backgroundColor: tk.pillBg, color: tk.text }}
                       >
                         {preset}
                       </button>
@@ -415,11 +464,11 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                   return (
                     <div
                       key={track.id}
-                      className={`group flex items-center gap-3 rounded-xl border p-2 transition-colors ${
-                        isCurrent
-                          ? 'border-sky-400/40 bg-sky-500/10'
-                          : 'border-white/8 bg-white/[0.03] hover:bg-white/[0.07]'
-                      }`}
+                      className="group flex items-center gap-3 rounded-xl border p-2 transition-colors"
+                      style={{
+                        borderColor: isCurrent ? tk.accentBorder : tk.border,
+                        backgroundColor: isCurrent ? tk.accentSoft : tk.cardBg,
+                      }}
                     >
                       <button
                         type="button"
@@ -444,19 +493,21 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                       </button>
 
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-white">{track.title}</p>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+                        <p className="truncate text-xs font-semibold" style={{ color: tk.text }}>
+                          {track.title}
+                        </p>
+                        <div
+                          className="mt-0.5 flex items-center gap-1.5 text-[11px]"
+                          style={{ color: tk.textMuted }}
+                        >
                           <span
-                            className="rounded px-1 py-[0.5px] text-[9px] font-bold"
-                            style={{
-                              backgroundColor: SERVICE_META[track.service].badgeBg,
-                              color: SERVICE_META[track.service].badgeText,
-                            }}
+                            className="rounded px-1 py-[0.5px] text-[9px] font-bold text-white"
+                            style={{ backgroundColor: SERVICE_META[track.service].color }}
                           >
                             {SERVICE_META[track.service].shortLabel}
                           </span>
                           <span className="truncate">{track.artist}</span>
-                          <span className="shrink-0 text-zinc-500">
+                          <span className="shrink-0 opacity-75">
                             · {formatDuration(track.duration)}
                           </span>
                         </div>
@@ -466,7 +517,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         <button
                           type="button"
                           onClick={() => onPlayTrack(track, searchResults)}
-                          className="cursor-pointer rounded-md bg-sky-500/20 p-1.5 text-sky-300 transition-colors hover:bg-sky-500 hover:text-white"
+                          className="cursor-pointer rounded-md p-1.5 transition-opacity hover:opacity-85"
+                          style={{ backgroundColor: tk.accentSoft, color: tk.accentText }}
                           title={strings.playNow}
                         >
                           <Play size={13} weight="fill" />
@@ -474,11 +526,11 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         <button
                           type="button"
                           onClick={() => onAddTrack(track)}
-                          className={`cursor-pointer rounded-md p-1.5 transition-colors ${
-                            isAdded
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-white/8 text-zinc-300 hover:bg-white/15 hover:text-white'
-                          }`}
+                          className="cursor-pointer rounded-md p-1.5 transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: isAdded ? tk.statusOkBg : tk.pillBg,
+                            color: isAdded ? tk.statusOkText : tk.textMuted,
+                          }}
                           title={isAdded ? strings.added : strings.addToIpod}
                         >
                           {isAdded ? <Check size={13} weight="bold" /> : <Plus size={13} weight="bold" />}
@@ -495,9 +547,14 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
         {activeTab === 'connect' && (
           <div className="flex flex-col gap-4">
             {/* URL Importer */}
-            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
-              <h3 className="text-xs font-bold text-white">{strings.importTitle}</h3>
-              <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">
+            <div
+              className="rounded-xl border p-3.5"
+              style={{ borderColor: tk.border, backgroundColor: tk.cardBg }}
+            >
+              <h3 className="text-xs font-bold" style={{ color: tk.text }}>
+                {strings.importTitle}
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed" style={{ color: tk.textMuted }}>
                 {strings.importDesc}
               </p>
               <form onSubmit={handleImportSubmit} className="mt-2.5 flex gap-2">
@@ -506,21 +563,33 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                   value={importUrl}
                   onChange={(e) => setImportUrl(e.target.value)}
                   placeholder={strings.importPlaceholder}
-                  className="flex-1 rounded-lg border border-white/12 bg-black/35 px-3 py-2 text-xs text-white placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+                  className="flex-1 rounded-lg border px-3 py-2 text-xs focus:outline-none"
+                  style={{
+                    backgroundColor: tk.inputBg,
+                    borderColor: tk.border,
+                    color: tk.text,
+                  }}
                 />
                 <button
                   type="submit"
                   disabled={isImporting}
-                  className="shrink-0 cursor-pointer rounded-lg bg-sky-500 px-3 py-2 text-xs font-bold text-white transition-colors hover:bg-sky-400 disabled:opacity-50"
+                  className="shrink-0 cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
+                  style={{ backgroundColor: tk.buttonBg, color: tk.buttonText }}
                 >
                   {isImporting ? strings.importing : strings.importBtn}
                 </button>
               </form>
               {importFeedback && (
                 <p
-                  className={`mt-2 text-[11px] font-medium ${
-                    importFeedback.type === 'ok' ? 'text-emerald-300' : 'text-rose-300'
-                  }`}
+                  className="mt-2 text-[11px] font-medium"
+                  style={{
+                    color:
+                      importFeedback.type === 'ok'
+                        ? tk.statusOkText
+                        : tk.isLight
+                          ? '#be123c'
+                          : '#fda4af',
+                  }}
                 >
                   {importFeedback.text}
                 </p>
@@ -532,7 +601,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               {statusCards.map((card) => (
                 <div
                   key={card.service}
-                  className="rounded-xl border border-white/8 bg-white/[0.03] p-3"
+                  className="rounded-xl border p-3"
+                  style={{ borderColor: tk.border, backgroundColor: tk.cardBg }}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -540,31 +610,41 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         className="h-2.5 w-2.5 rounded-full"
                         style={{ backgroundColor: SERVICE_META[card.service].color }}
                       />
-                      <span className="text-xs font-bold text-white">
+                      <span className="text-xs font-bold" style={{ color: tk.text }}>
                         {SERVICE_META[card.service].label}
                       </span>
                     </div>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        card.ok
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-zinc-500/20 text-zinc-300'
-                      }`}
+                      className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                      style={{
+                        backgroundColor: card.ok ? tk.statusOkBg : tk.pillBg,
+                        color: card.ok ? tk.statusOkText : tk.textMuted,
+                      }}
                     >
                       {card.status}
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-zinc-400">{card.note}</p>
+                  <p className="mt-1 text-[11px]" style={{ color: tk.textMuted }}>
+                    {card.note}
+                  </p>
 
                   {card.service === 'youtube' && !connection.backendOnline && onSaveYouTubeApiKey && (
-                    <div className="mt-2 border-t border-white/8 pt-2">
+                    <div
+                      className="mt-2 border-t pt-2"
+                      style={{ borderColor: tk.border }}
+                    >
                       <div className="flex gap-1.5">
                         <input
                           type="password"
                           value={ytKeyDraft}
                           onChange={(e) => setYtKeyDraft(e.target.value)}
                           placeholder="YouTube Data API v3 Key (선택)"
-                          className="flex-1 rounded-md border border-white/12 bg-black/35 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:border-sky-400/60 focus:outline-none"
+                          className="flex-1 rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
+                          style={{
+                            backgroundColor: tk.inputBg,
+                            borderColor: tk.border,
+                            color: tk.text,
+                          }}
                         />
                         <button
                           type="button"
@@ -573,47 +653,55 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                             setYtKeySavedMsg(ytKeyDraft.trim() ? '저장됨' : '해제됨');
                             window.setTimeout(() => setYtKeySavedMsg(null), 1800);
                           }}
-                          className="shrink-0 cursor-pointer rounded-md bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-white/20"
+                          className="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-[11px] font-semibold"
+                          style={{ backgroundColor: tk.pillBg, color: tk.text }}
                         >
                           저장
                         </button>
                       </div>
                       {ytKeySavedMsg && (
-                        <p className="mt-1 text-[10px] text-emerald-300">{ytKeySavedMsg}</p>
+                        <p className="mt-1 text-[10px]" style={{ color: tk.statusOkText }}>
+                          {ytKeySavedMsg}
+                        </p>
                       )}
                     </div>
                   )}
 
                   {card.service === 'apple' && connection.backendOnline && (
-                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-[11px] text-zinc-300">
+                    <label
+                      className="mt-2 flex cursor-pointer items-center gap-2 text-[11px]"
+                      style={{ color: tk.text }}
+                    >
                       <input
                         type="checkbox"
                         checked={settings.appleFullTrackBridge}
                         onChange={(e) =>
                           onUpdateSettings({ appleFullTrackBridge: e.target.checked })
                         }
-                        className="accent-sky-500"
+                        style={{ accentColor: tk.accent }}
                       />
                       YouTube Music 전곡 브릿지 사용 (끄면 30초 공식 미리듣기)
                     </label>
                   )}
 
                   {card.service === 'spotify' && (
-                    <div className="mt-2 border-t border-white/8 pt-2">
+                    <div className="mt-2 border-t pt-2" style={{ borderColor: tk.border }}>
                       {connection.spotifyAccessToken ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={handleSpotifySync}
                             disabled={spotifyBusy}
-                            className="cursor-pointer rounded-md bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                            className="cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ backgroundColor: tk.statusOkBg, color: tk.statusOkText }}
                           >
                             {spotifyBusy ? '...' : strings.syncSpotify}
                           </button>
                           <button
                             type="button"
                             onClick={onDisconnectSpotify}
-                            className="cursor-pointer rounded-md bg-white/8 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:bg-white/15"
+                            className="cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold"
+                            style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
                           >
                             {strings.disconnectSpotify}
                           </button>
@@ -623,7 +711,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                           <button
                             type="button"
                             onClick={() => setSpotifyExpanded((v) => !v)}
-                            className="cursor-pointer text-[11px] font-semibold text-emerald-300 hover:underline"
+                            className="cursor-pointer text-[11px] font-semibold hover:underline"
+                            style={{ color: tk.statusOkText }}
                           >
                             {spotifyExpanded ? '계정 연동 닫기' : '내 Spotify 계정 연동 (선택 · PKCE)'}
                           </button>
@@ -634,9 +723,14 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                                 value={spotifyClientId}
                                 onChange={(e) => setSpotifyClientId(e.target.value)}
                                 placeholder={strings.spotifyClientId}
-                                className="rounded-md border border-white/12 bg-black/35 px-2.5 py-1.5 text-[11px] text-white placeholder:text-zinc-500 focus:border-emerald-400/60 focus:outline-none"
+                                className="rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
+                                style={{
+                                  backgroundColor: tk.inputBg,
+                                  borderColor: tk.border,
+                                  color: tk.text,
+                                }}
                               />
-                              <p className="text-[10px] text-zinc-500 break-all">
+                              <p className="break-all text-[10px]" style={{ color: tk.textMuted }}>
                                 Redirect URI: {getRedirectUri()}
                               </p>
                               <button
@@ -651,7 +745,9 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         </>
                       )}
                       {spotifyMsg && (
-                        <p className="mt-1.5 text-[10.5px] text-emerald-300">{spotifyMsg}</p>
+                        <p className="mt-1.5 text-[10.5px]" style={{ color: tk.statusOkText }}>
+                          {spotifyMsg}
+                        </p>
                       )}
                     </div>
                   )}
@@ -673,15 +769,19 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                   onAddLocalFiles(e.dataTransfer.files);
                 }
               }}
-              className={`flex flex-col items-center rounded-xl border border-dashed p-4 text-center transition-colors ${
-                isDragOver
-                  ? 'border-sky-400 bg-sky-500/10'
-                  : 'border-white/15 bg-white/[0.02]'
-              }`}
+              className="flex flex-col items-center rounded-xl border border-dashed p-4 text-center transition-colors"
+              style={{
+                borderColor: isDragOver ? tk.accent : tk.border,
+                backgroundColor: isDragOver ? tk.accentSoft : tk.cardBg,
+              }}
             >
-              <CloudArrowUp size={24} className="mb-1.5 text-zinc-400" />
-              <p className="text-xs font-bold text-white">{strings.localFilesTitle}</p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">{strings.localFilesDesc}</p>
+              <CloudArrowUp size={24} className="mb-1.5" style={{ color: tk.textMuted }} />
+              <p className="text-xs font-bold" style={{ color: tk.text }}>
+                {strings.localFilesTitle}
+              </p>
+              <p className="mt-0.5 text-[11px]" style={{ color: tk.textMuted }}>
+                {strings.localFilesDesc}
+              </p>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -698,7 +798,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="mt-2.5 cursor-pointer rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
+                className="mt-2.5 cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
+                style={{ backgroundColor: tk.pillBg, color: tk.text }}
               >
                 {strings.localFilesBtn}
               </button>
@@ -709,13 +810,14 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
         {activeTab === 'queue' && (
           <div className="flex flex-col gap-2">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-zinc-400">
+              <span className="text-[11px] font-semibold" style={{ color: tk.textMuted }}>
                 {queue.length} {strings.tracks}
               </span>
               <button
                 type="button"
                 onClick={onClearImported}
-                className="flex cursor-pointer items-center gap-1 rounded-md bg-white/8 px-2 py-1 text-[10.5px] font-semibold text-zinc-300 hover:bg-rose-500/20 hover:text-rose-200"
+                className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
+                style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
               >
                 <Trash size={12} />
                 {strings.clearQueue}
@@ -723,7 +825,10 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
             </div>
 
             {queue.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-xs text-zinc-400">
+              <div
+                className="rounded-xl border border-dashed py-10 text-center text-xs"
+                style={{ borderColor: tk.border, color: tk.textMuted }}
+              >
                 {strings.queueEmpty}
               </div>
             ) : (
@@ -732,11 +837,11 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                 return (
                   <div
                     key={track.id}
-                    className={`flex items-center gap-2.5 rounded-xl border p-2 transition-colors ${
-                      isCurrent
-                        ? 'border-sky-400/40 bg-sky-500/12'
-                        : 'border-white/8 bg-white/[0.03] hover:bg-white/[0.06]'
-                    }`}
+                    className="flex items-center gap-2.5 rounded-xl border p-2 transition-colors"
+                    style={{
+                      borderColor: isCurrent ? tk.accentBorder : tk.border,
+                      backgroundColor: isCurrent ? tk.accentSoft : tk.cardBg,
+                    }}
                   >
                     <button
                       type="button"
@@ -760,14 +865,16 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                       onClick={() => onPlayTrack(track, queue)}
                       className="min-w-0 flex-1 cursor-pointer text-left"
                     >
-                      <p className="truncate text-xs font-semibold text-white">{track.title}</p>
-                      <div className="flex items-center gap-1.5 text-[10.5px] text-zinc-400">
+                      <p className="truncate text-xs font-semibold" style={{ color: tk.text }}>
+                        {track.title}
+                      </p>
+                      <div
+                        className="flex items-center gap-1.5 text-[10.5px]"
+                        style={{ color: tk.textMuted }}
+                      >
                         <span
-                          className="rounded px-1 text-[8.5px] font-bold"
-                          style={{
-                            backgroundColor: SERVICE_META[track.service].badgeBg,
-                            color: SERVICE_META[track.service].badgeText,
-                          }}
+                          className="rounded px-1 text-[8.5px] font-bold text-white"
+                          style={{ backgroundColor: SERVICE_META[track.service].color }}
                         >
                           {SERVICE_META[track.service].shortLabel}
                         </span>
@@ -777,7 +884,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                     <button
                       type="button"
                       onClick={() => onRemoveFromQueue(track.id)}
-                      className="cursor-pointer rounded p-1 text-zinc-500 hover:bg-white/10 hover:text-rose-300"
+                      className="cursor-pointer rounded p-1 transition-opacity hover:opacity-75"
+                      style={{ color: tk.textMuted }}
                       aria-label="Remove from queue"
                     >
                       <Trash size={13} />

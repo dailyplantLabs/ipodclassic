@@ -55,6 +55,7 @@ import {
   searchYouTubeWithApiKey,
 } from './services/staticFallback';
 import { usePwaInstall } from './hooks/usePwaInstall';
+import { getThemeTokens } from './theme/themeTokens';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
 const STORAGE_TRACKS = 'ipod_classic_custom_tracks_v1';
@@ -227,6 +228,7 @@ export function App() {
   });
 
   const strings = t(settings.language);
+  const tk = getThemeTokens(settings.theme);
 
   // Persist state
   useEffect(() => {
@@ -245,7 +247,8 @@ export function App() {
     if (meta) {
       meta.setAttribute('content', themeColorMap[settings.theme] || '#d4d7dc');
     }
-  }, [settings.theme]);
+    document.body.style.backgroundColor = tk.deskBg;
+  }, [settings.theme, tk.deskBg]);
 
   useEffect(() => {
     localStorage.setItem(
@@ -860,6 +863,16 @@ export function App() {
         isNowPlaying: playback.currentTrack?.id === tr.id,
       }));
     }
+    if (type === 'search-results') {
+      return searchMatches.map((tr) => ({
+        id: tr.id,
+        label: tr.title,
+        subtitle: tr.artist,
+        artwork: tr.artwork,
+        service: tr.service,
+        isNowPlaying: playback.currentTrack?.id === tr.id,
+      }));
+    }
     if (type === 'services') {
       const svcs: StreamingService[] = ['youtube', 'spotify', 'soundcloud', 'apple', 'radio', 'local'];
       return [
@@ -998,6 +1011,7 @@ export function App() {
     currentScreen.type,
     isInstalled,
     playback.currentTrack?.id,
+    searchMatches,
     searchResults,
     settings,
     strings,
@@ -1115,7 +1129,8 @@ export function App() {
       type !== 'artist-detail' &&
       type !== 'album-detail' &&
       type !== 'songs' &&
-      type !== 'service-tracks'
+      type !== 'service-tracks' &&
+      type !== 'search-results'
     ) {
       return;
     }
@@ -1139,6 +1154,13 @@ export function App() {
         setIpodSearchQuery((q) => q.slice(0, -1));
       } else if (ch === '␣') {
         setIpodSearchQuery((q) => `${q} `);
+      } else if (ch === '결과 보기') {
+        pushScreen({
+          id: `search_res_${Date.now()}`,
+          type: 'search-results',
+          title: ipodSearchQuery.trim() || strings.search,
+          selectedIndex: 0,
+        });
       } else if (ch === '온라인 검색') {
         const q = ipodSearchQuery.trim() || 'city pop';
         setSearchService('youtube');
@@ -1149,7 +1171,7 @@ export function App() {
         setIpodSearchQuery((q) => q + ch);
       }
     },
-    [ipodSearchQuery, openServiceHub, runSearch],
+    [ipodSearchQuery, openServiceHub, pushScreen, runSearch, strings.search],
   );
 
   // Select handler (Center button or row click)
@@ -1338,7 +1360,8 @@ export function App() {
         type === 'artist-detail' ||
         type === 'album-detail' ||
         type === 'songs' ||
-        type === 'service-tracks'
+        type === 'service-tracks' ||
+        type === 'search-results'
       ) {
         const pool = [...allTracks, ...searchResults];
         const findTrack = (id: string) => pool.find((tr) => tr.id === id);
@@ -1615,7 +1638,10 @@ export function App() {
   };
 
   return (
-    <div className="relative flex h-[100dvh] flex-col overflow-hidden md:h-auto md:min-h-[100dvh] md:overflow-visible">
+    <div
+      className="relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-200 md:h-auto md:min-h-[100dvh] md:overflow-visible"
+      style={{ backgroundColor: tk.deskBg, color: tk.text }}
+    >
       {/* Offscreen YouTube IFrame Player Host */}
       <div
         className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0"
@@ -1624,17 +1650,26 @@ export function App() {
         <div id="yt-ipod-player" />
       </div>
 
-      {/* Minimal Top Studio Strip (Desktop only) */}
-      <header className="hidden h-14 shrink-0 items-center justify-between border-b border-white/8 bg-black/25 px-4 backdrop-blur-md md:flex md:px-7">
+      {/* Minimal Top Studio Strip (Desktop only — theme-synced flat matte) */}
+      <header
+        className="hidden h-14 shrink-0 items-center justify-between border-b px-4 transition-colors duration-200 md:flex md:px-7"
+        style={{ backgroundColor: tk.headerBg, borderColor: tk.border }}
+      >
         <div className="flex items-center gap-3">
-          <span className="hidden rounded-full bg-white/8 px-3 py-1 text-[11px] font-medium text-zinc-300 sm:inline">
+          <span
+            className="hidden rounded-full px-3 py-1 text-[11px] font-medium sm:inline"
+            style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
+          >
             YouTube Music · Spotify · SoundCloud · Apple Music · Radio
           </span>
         </div>
 
         <div className="flex items-center gap-2.5">
           {/* Hardware Finish Swatches */}
-          <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-2 py-1">
+          <div
+            className="flex items-center gap-1.5 rounded-full border px-2 py-1"
+            style={{ backgroundColor: tk.pillBg, borderColor: tk.border }}
+          >
             {(
               [
                 { id: 'silver', bg: '#d4d7dc' },
@@ -1648,10 +1683,15 @@ export function App() {
                 type="button"
                 onClick={() => updateSettings({ theme: sw.id })}
                 title={THEME_LABELS[sw.id][settings.language]}
-                className={`h-4 w-4 cursor-pointer rounded-full transition-transform hover:scale-110 ${
-                  settings.theme === sw.id ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-900' : ''
+                className={`h-4 w-4 cursor-pointer rounded-full border border-black/15 transition-transform hover:scale-110 ${
+                  settings.theme === sw.id ? 'ring-2 ring-offset-1' : ''
                 }`}
-                style={{ background: sw.bg }}
+                style={{
+                  background: sw.bg,
+                  ...(settings.theme === sw.id
+                    ? { ['--tw-ring-color' as string]: tk.accent, ['--tw-ring-offset-color' as string]: tk.headerBg }
+                    : {}),
+                }}
                 aria-label={`Theme ${sw.id}`}
               />
             ))}
@@ -1660,7 +1700,12 @@ export function App() {
           <button
             type="button"
             onClick={() => setShowShortcutsModal(true)}
-            className="hidden cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 md:flex"
+            className="hidden cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-85 md:flex"
+            style={{
+              borderColor: tk.border,
+              backgroundColor: tk.pillBg,
+              color: tk.text,
+            }}
           >
             <Keyboard size={14} />
             {strings.shortcuts}
@@ -1669,7 +1714,12 @@ export function App() {
           <button
             type="button"
             onClick={() => setHubOpen((v) => !v)}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-2.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-white/15"
+            className="flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-85"
+            style={{
+              borderColor: tk.border,
+              backgroundColor: tk.cardBg,
+              color: tk.text,
+            }}
           >
             <SidebarSimple size={14} />
             {hubOpen ? strings.hideHub : strings.showHub}
@@ -1804,31 +1854,37 @@ export function App() {
         </div>
       )}
 
-      {/* Keyboard Shortcuts & Real iPod Controls Modal */}
+      {/* Install Guide & Shortcuts Modals (theme-synced) */}
       {showInstallModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
           onClick={() => setShowInstallModal(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#161922] p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: tk.hubBg, borderColor: tk.border, color: tk.text }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">{strings.installApp}</h3>
+              <h3 className="text-sm font-bold" style={{ color: tk.text }}>
+                {strings.installApp}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowInstallModal(false)}
-                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
+                style={{ color: tk.textMuted }}
                 aria-label="Close install guide"
               >
                 <X size={16} />
               </button>
             </div>
-            <div className="space-y-3 text-xs leading-relaxed text-zinc-300">
+            <div className="space-y-3 text-xs leading-relaxed" style={{ color: tk.textMuted }}>
               {isIos ? (
                 <>
-                  <p className="font-semibold text-white">iPhone / iPad (Safari)</p>
+                  <p className="font-semibold" style={{ color: tk.text }}>
+                    iPhone / iPad (Safari)
+                  </p>
                   <ol className="list-decimal space-y-1.5 pl-4">
                     <li>Safari 하단의 <strong>공유(□↑)</strong> 버튼을 누릅니다.</li>
                     <li>메뉴를 내려 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
@@ -1837,7 +1893,9 @@ export function App() {
                 </>
               ) : (
                 <>
-                  <p className="font-semibold text-white">Android / Desktop 설치 방법</p>
+                  <p className="font-semibold" style={{ color: tk.text }}>
+                    Android / Desktop 설치 방법
+                  </p>
                   <ol className="list-decimal space-y-1.5 pl-4">
                     <li>
                       <strong>Android (Chrome)</strong>: 우측 상단 메뉴(⋮) →{' '}
@@ -1861,19 +1919,23 @@ export function App() {
 
       {showShortcutsModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
           onClick={() => setShowShortcutsModal(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#161922] p-5 shadow-2xl"
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: tk.hubBg, borderColor: tk.border, color: tk.text }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">{strings.shortcuts}</h3>
+              <h3 className="text-sm font-bold" style={{ color: tk.text }}>
+                {strings.shortcuts}
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowShortcutsModal(false)}
-                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
+                style={{ color: tk.textMuted }}
               >
                 <X size={16} />
               </button>
@@ -1887,10 +1949,15 @@ export function App() {
                 ['[ / ]', '이전 / 다음 곡 (⏮/⏭ 길게 누르면 탐색)'],
               ].map(([keyCap, desc]) => (
                 <div key={keyCap} className="flex items-center justify-between gap-3">
-                  <kbd className="shrink-0 rounded bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-sky-200">
+                  <kbd
+                    className="shrink-0 rounded px-2 py-0.5 font-mono text-[11px] font-semibold"
+                    style={{ backgroundColor: tk.accentSoft, color: tk.accentText }}
+                  >
                     {keyCap}
                   </kbd>
-                  <span className="text-right text-zinc-300">{desc}</span>
+                  <span className="text-right" style={{ color: tk.textMuted }}>
+                    {desc}
+                  </span>
                 </div>
               ))}
             </div>

@@ -79,6 +79,7 @@ export type MenuScreenType =
   | 'services'
   | 'service-tracks'
   | 'search'
+  | 'search-results'
   | 'settings'
   | 'now-playing'
   | 'about';
