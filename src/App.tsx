@@ -43,6 +43,7 @@ import {
   searchRadioDirect,
   searchYouTubeWithApiKey,
 } from './services/staticFallback';
+import { usePwaInstall } from './hooks/usePwaInstall';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
 const STORAGE_TRACKS = 'ipod_classic_custom_tracks_v1';
@@ -158,6 +159,9 @@ export function App() {
   const [mobileHubOpen, setMobileHubOpen] = useState(false);
   const [hubTab, setHubTab] = useState<HubTab>('search');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
+
+  const { canPromptInstall, isInstalled, isIos, triggerInstall } = usePwaInstall();
 
   // Timers & refs for authentic physics
   const scrollTimesRef = useRef<number[]>([]);
@@ -333,6 +337,47 @@ export function App() {
       backendOnline: connection.backendOnline,
       onTrackBridged: handleTrackBridged,
     });
+
+  // Media Session API for lock-screen, notification, and Bluetooth headphone controls
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const tr = playback.currentTrack;
+    if (tr) {
+      const artUrl = tr.artwork || './icons/icon-512.png';
+      try {
+        ms.metadata = new MediaMetadata({
+          title: tr.title,
+          artist: tr.artist,
+          album: tr.album,
+          artwork: [
+            { src: artUrl, sizes: '512x512', type: artUrl.endsWith('.png') ? 'image/png' : 'image/jpeg' },
+          ],
+        });
+      } catch {
+        // ignore invalid metadata artwork urls
+      }
+      ms.playbackState = playback.isPlaying ? 'playing' : 'paused';
+    } else {
+      ms.playbackState = 'none';
+    }
+
+    try {
+      ms.setActionHandler('play', () => {
+        if (!playback.isPlaying) togglePlayPause();
+      });
+      ms.setActionHandler('pause', () => {
+        if (playback.isPlaying) togglePlayPause();
+      });
+      ms.setActionHandler('nexttrack', () => playNext());
+      ms.setActionHandler('previoustrack', () => playPrev());
+      ms.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') seekTo(details.seekTime);
+      });
+    } catch {
+      // ignore unsupported action handlers
+    }
+  }, [playback.currentTrack, playback.isPlaying, playNext, playPrev, seekTo, togglePlayPause]);
 
   // Initialize queue once with starter tracks
   const initQueueRef = useRef(false);
@@ -853,6 +898,16 @@ export function App() {
       return [
         { id: 'openHub', label: strings.openStreamingHub, hasArrow: true },
         {
+          id: 'installPwa',
+          label: strings.installApp,
+          subValue: isInstalled
+            ? strings.installed
+            : canPromptInstall
+              ? 'Ready'
+              : strings.installGuide,
+          hasArrow: !isInstalled,
+        },
+        {
           id: 'showHubButton',
           label: strings.hubQuickButton,
           subValue: settings.showHubButton ? strings.on : strings.off,
@@ -891,11 +946,13 @@ export function App() {
     allPlaylists,
     allTracks,
     artists,
+    canPromptInstall,
     connection.backendOnline,
     connection.ytdlpVersion,
     coverFlowAlbums,
     currentScreen.param,
     currentScreen.type,
+    isInstalled,
     playback.currentTrack?.id,
     searchResults,
     settings,
@@ -1252,6 +1309,13 @@ export function App() {
       if (type === 'settings') {
         if (row.id === 'openHub') {
           openServiceHub('search');
+        } else if (row.id === 'installPwa') {
+          if (isInstalled) return;
+          if (canPromptInstall) {
+            triggerInstall().catch(() => setShowInstallModal(true));
+          } else {
+            setShowInstallModal(true);
+          }
         } else if (row.id === 'showHubButton') {
           const next = !settings.showHubButton;
           updateSettings({ showHubButton: next });
@@ -1293,12 +1357,14 @@ export function App() {
       activeCoverFlowAlbums,
       activeListRows,
       allTracks,
+      canPromptInstall,
       cfFlipped,
       cfTrackIdx,
       coverFlowAlbums,
       currentScreen.param,
       currentScreen.type,
       handleSearchCharPick,
+      isInstalled,
       mainItems,
       npMode,
       openServiceHub,
@@ -1309,6 +1375,7 @@ export function App() {
       setQueue,
       settings,
       strings,
+      triggerInstall,
       updateSettings,
     ],
   );
@@ -1677,6 +1744,60 @@ export function App() {
       )}
 
       {/* Keyboard Shortcuts & Real iPod Controls Modal */}
+      {showInstallModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+          onClick={() => setShowInstallModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#161922] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">{strings.installApp}</h3>
+              <button
+                type="button"
+                onClick={() => setShowInstallModal(false)}
+                className="cursor-pointer rounded-md p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                aria-label="Close install guide"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs leading-relaxed text-zinc-300">
+              {isIos ? (
+                <>
+                  <p className="font-semibold text-white">iPhone / iPad (Safari)</p>
+                  <ol className="list-decimal space-y-1.5 pl-4">
+                    <li>Safari 하단의 <strong>공유(□↑)</strong> 버튼을 누릅니다.</li>
+                    <li>메뉴를 내려 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
+                    <li>오른쪽 상단 <strong>추가</strong>를 누르면 주소창 없는 실제 iPod Classic 앱으로 실행됩니다.</li>
+                  </ol>
+                </>
+              ) : (
+                <>
+                  <p className="font-semibold text-white">Android / Desktop 설치 방법</p>
+                  <ol className="list-decimal space-y-1.5 pl-4">
+                    <li>
+                      <strong>Android (Chrome)</strong>: 우측 상단 메뉴(⋮) →{' '}
+                      <strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>
+                    </li>
+                    <li>
+                      <strong>PC (Chrome / Edge)</strong>: 주소창 우측{' '}
+                      <strong>설치 아이콘(⊕)</strong> 클릭
+                    </li>
+                    <li>
+                      <strong>iPhone (Safari)</strong>: 하단 <strong>공유(□↑)</strong> →{' '}
+                      <strong>홈 화면에 추가</strong>
+                    </li>
+                  </ol>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showShortcutsModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
