@@ -5,7 +5,8 @@ export type NativePlatform = 'ios' | 'android' | 'web';
 
 export type NativeEvent =
   | { type: 'volume'; level: number }
-  | { type: 'battery'; level: number; charging: boolean };
+  | { type: 'battery'; level: number; charging: boolean }
+  | { type: 'mediaAction'; action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' };
 
 interface AndroidBridge {
   setSystemVolume: (level: number) => void;
@@ -13,6 +14,7 @@ interface AndroidBridge {
   setThemeColor: (hex: string, isLight: boolean) => void;
   requestSync: () => void;
   openSiteSwitcher?: () => void;
+  setPlaybackState?: (isPlaying: boolean, title: string, artist: string, album: string) => void;
 }
 
 declare global {
@@ -148,6 +150,35 @@ export const nativeBridge = {
         });
       } else if (plat === 'android') {
         window.IPodAndroidBridge?.openSiteSwitcher?.();
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  setPlaybackState(info: {
+    isPlaying: boolean;
+    title: string;
+    artist: string;
+    album: string;
+  }): void {
+    const plat = getPlatform();
+    try {
+      if (plat === 'ios') {
+        window.webkit!.messageHandlers!.ipodNative!.postMessage({
+          action: 'setPlaybackState',
+          isPlaying: info.isPlaying,
+          title: info.title,
+          artist: info.artist,
+          album: info.album,
+        });
+      } else if (plat === 'android') {
+        window.IPodAndroidBridge?.setPlaybackState?.(
+          info.isPlaying,
+          info.title,
+          info.artist,
+          info.album,
+        );
       }
     } catch {
       // ignore

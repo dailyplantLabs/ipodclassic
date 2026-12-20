@@ -93,16 +93,16 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
               batteryLevel={batteryLevel}
               batteryCharging={batteryCharging}
             />
-            <div className="relative flex-1 overflow-clip">
-              {children}
-              {lcdToast && (
-                <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-center">
-                  <div className="rounded-md border border-white/20 bg-black/82 px-3 py-1.5 text-center text-[10.5px] font-bold text-white shadow-lg">
-                    {lcdToast}
-                  </div>
+            <div className="relative min-h-0 flex-1 overflow-clip">{children}</div>
+
+            {/* Transient LCD confirmation toast (always anchored inside LCD bounds) */}
+            {lcdToast && (
+              <div className="pointer-events-none absolute inset-x-3 bottom-3 z-25 flex justify-center">
+                <div className="rounded-md border border-white/20 bg-black/85 px-3 py-1.5 text-center text-[10.5px] font-bold text-white shadow-lg">
+                  {lcdToast}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
 
             {/* Unlit transreflective backlight-off tint overlay */}
             <div

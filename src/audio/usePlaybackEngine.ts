@@ -3,7 +3,7 @@ import type { EQPreset, IPodSettings, PlaybackState, Track } from '../types/musi
 import { nativeBridge } from '../services/nativeBridge';
 
 interface YTPlayer {
-  loadVideoById: (id: string) => void;
+  loadVideoById: (arg: string | { videoId: string; startSeconds?: number }) => void;
   cueVideoById: (id: string) => void;
   playVideo: () => void;
   pauseVideo: () => void;
@@ -137,6 +137,35 @@ export function usePlaybackEngine({
   } | null>(null);
   const audioSourceConnectedRef = useRef(false);
   const activePlayTokenRef = useRef(0);
+  const userPausedRef = useRef(false);
+  const resumeWatchdogRef = useRef<number | null>(null);
+  const bgResumeTimerRef = useRef<number | null>(null);
+
+  const clearResumeWatchdog = useCallback(() => {
+    if (resumeWatchdogRef.current !== null) {
+      window.clearTimeout(resumeWatchdogRef.current);
+      resumeWatchdogRef.current = null;
+    }
+    if (bgResumeTimerRef.current !== null) {
+      window.clearTimeout(bgResumeTimerRef.current);
+      bgResumeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended' && stateRef.current.isPlaying) {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearResumeWatchdog();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [clearResumeWatchdog]);
 
   const playNextRef = useRef<() => void>(() => {});
 
@@ -536,6 +565,7 @@ export function usePlaybackEngine({
                 const PS = window.YT?.PlayerState;
                 if (!PS) return;
                 if (event.data === PS.PLAYING) {
+                  clearResumeWatchdog();
                   applyVolume(settingsRef.current.volume);
                   setState((prev) => ({
                     ...prev,
@@ -545,6 +575,23 @@ export function usePlaybackEngine({
                     error: null,
                   }));
                 } else if (event.data === PS.PAUSED) {
+                  // Auto-resume if Android WebView / browser force-paused on screen-off or backgrounding
+                  if (!userPausedRef.current && document.visibilityState === 'hidden') {
+                    if (bgResumeTimerRef.current !== null) {
+                      window.clearTimeout(bgResumeTimerRef.current);
+                    }
+                    bgResumeTimerRef.current = window.setTimeout(() => {
+                      bgResumeTimerRef.current = null;
+                      if (!userPausedRef.current && stateRef.current.activeEngine === 'youtube-iframe') {
+                        try {
+                          ytPlayerRef.current?.playVideo();
+                        } catch {
+                          // ignore
+                        }
+                      }
+                    }, 180);
+                    return;
+                  }
                   setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
                 } else if (event.data === PS.BUFFERING) {
                   setState((prev) => ({ ...prev, isBuffering: true }));
@@ -584,7 +631,7 @@ export function usePlaybackEngine({
           ytCreatingRef.current = false;
         });
     },
-    [applyVolume, startHtmlAudio],
+    [applyVolume, clearResumeWatchdog, startHtmlAudio],
   );
 
   // Poll YouTube IFrame time while active (handles 24/7 live streams & clears stuck buffering)
@@ -665,6 +712,8 @@ export function usePlaybackEngine({
   const playTrackInternal = useCallback(
     async (track: Track, newQueue?: Track[], newIndex?: number) => {
       const token = ++activePlayTokenRef.current;
+      userPausedRef.current = false;
+      clearResumeWatchdog();
       stopAllEngines();
 
       setState((prev) => ({
@@ -776,7 +825,7 @@ export function usePlaybackEngine({
         error: '재생 가능한 오디오 소스가 없습니다.',
       }));
     },
-    [playYouTubeId, startHtmlAudio, stopAllEngines],
+    [clearResumeWatchdog, playYouTubeId, startHtmlAudio, stopAllEngines],
   );
 
   const playTrack = useCallback(
@@ -801,26 +850,94 @@ export function usePlaybackEngine({
       }
       return;
     }
+
     if (s.activeEngine === 'youtube-iframe' && ytPlayerRef.current && ytReadyRef.current) {
-      if (s.isPlaying) {
-        ytPlayerRef.current.pauseVideo();
+      const p = ytPlayerRef.current;
+      const pState = p.getPlayerState?.();
+      const actuallyPlaying = typeof pState === 'number' ? pState === 1 : s.isPlaying;
+      if (actuallyPlaying) {
+        userPausedRef.current = true;
+        clearResumeWatchdog();
+        try {
+          p.pauseVideo();
+        } catch {
+          // ignore
+        }
+        setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
       } else {
-        ytPlayerRef.current.playVideo();
+        userPausedRef.current = false;
+        clearResumeWatchdog();
+        applyVolume(settingsRef.current.volume);
+        setState((prev) => ({ ...prev, isPlaying: true, isBuffering: true, error: null }));
+        try {
+          p.playVideo();
+        } catch {
+          // fallback handled by watchdog below
+        }
+        // Watchdog: if YouTube IFrame fails to resume after pause/background, reload at saved timestamp
+        const expectedVideoId = activeYtIdRef.current || s.currentTrack.bridgedVideoId || s.currentTrack.sourceId;
+        const resumeAt = s.currentTrack.duration > 0 ? Math.floor(s.currentTime || 0) : 0;
+        resumeWatchdogRef.current = window.setTimeout(() => {
+          resumeWatchdogRef.current = null;
+          if (userPausedRef.current || stateRef.current.activeEngine !== 'youtube-iframe') return;
+          const nextState = ytPlayerRef.current?.getPlayerState?.();
+          if (nextState !== 1 && nextState !== 3 && expectedVideoId) {
+            try {
+              applyVolume(settingsRef.current.volume);
+              ytPlayerRef.current?.loadVideoById(
+                resumeAt > 0
+                  ? { videoId: expectedVideoId, startSeconds: resumeAt }
+                  : expectedVideoId,
+              );
+            } catch {
+              if (stateRef.current.currentTrack) {
+                playTrackInternal(
+                  stateRef.current.currentTrack,
+                  stateRef.current.queue,
+                  stateRef.current.queueIndex,
+                );
+              }
+            }
+          }
+        }, 1400);
       }
     } else if (s.activeEngine === 'html-audio' && activeAudioElRef.current) {
       const el = activeAudioElRef.current;
-      if (s.isPlaying) {
+      const actuallyPlaying = !el.paused && !el.ended;
+      if (actuallyPlaying) {
+        userPausedRef.current = true;
+        clearResumeWatchdog();
         el.pause();
+        setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
       } else {
+        userPausedRef.current = false;
+        clearResumeWatchdog();
+        // Live radio streams drop TCP connections while paused — reconnect fresh so resume never stalls
+        if (s.currentTrack.service === 'radio') {
+          playTrackInternal(s.currentTrack, s.queue, s.queueIndex);
+          return;
+        }
         if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
         }
-        el.play().catch(() => {});
+        if (el.ended) {
+          el.currentTime = 0;
+        }
+        applyVolume(settingsRef.current.volume);
+        setState((prev) => ({ ...prev, isPlaying: true, isBuffering: true, error: null }));
+        el.play()
+          .then(() => {
+            setState((prev) => ({ ...prev, isPlaying: true, isBuffering: false, error: null }));
+          })
+          .catch(() => {
+            // Recover seamlessly if element src or buffer was evicted in background
+            playTrackInternal(s.currentTrack!, s.queue, s.queueIndex);
+          });
       }
     } else {
       playTrackInternal(s.currentTrack, s.queue, s.queueIndex);
     }
-  }, [playTrackInternal]);
+  }, [applyVolume, clearResumeWatchdog, playTrackInternal]);
 
   const playNext = useCallback(() => {
     const s = stateRef.current;

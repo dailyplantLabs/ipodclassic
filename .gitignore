@@ -7,3 +7,5 @@ server/__pycache__/
 .DS_Store
 Thumbs.db
 *.log
+native-shell/android/.gradle/
+native-shell/android/app/build/

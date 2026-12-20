@@ -42,6 +42,7 @@ final class NativeBridgeController: UIViewController, WKScriptMessageHandler, WK
         setupHiddenVolumeSlider()
         setupWebView()
         setupSiteSwitcherGesture()
+        setupRemoteCommands()
         setupSystemObservers()
 
         lightImpact.prepare()
@@ -206,6 +207,36 @@ final class NativeBridgeController: UIViewController, WKScriptMessageHandler, WK
         present(nav, animated: true)
     }
 
+    private func setupRemoteCommands() {
+        let cc = MPRemoteCommandCenter.shared()
+        cc.playCommand.addTarget { [weak self] _ in
+            self?.pushMediaAction("play")
+            return .success
+        }
+        cc.pauseCommand.addTarget { [weak self] _ in
+            self?.pushMediaAction("pause")
+            return .success
+        }
+        cc.togglePlayPauseCommand.addTarget { [weak self] _ in
+            self?.pushMediaAction("toggle")
+            return .success
+        }
+        cc.nextTrackCommand.addTarget { [weak self] _ in
+            self?.pushMediaAction("next")
+            return .success
+        }
+        cc.previousTrackCommand.addTarget { [weak self] _ in
+            self?.pushMediaAction("prev")
+            return .success
+        }
+    }
+
+    private func pushMediaAction(_ action: String) {
+        guard isBridgeAllowed(webView?.url) else { return }
+        let js = "window.__IPOD_NATIVE_EVENT__?.({type:'mediaAction',action:'\(action)'});"
+        webView?.evaluateJavaScript(js, completionHandler: nil)
+    }
+
     private func setupSystemObservers() {
         UIDevice.current.isBatteryMonitoringEnabled = true
         NotificationCenter.default.addObserver(
@@ -337,6 +368,24 @@ final class NativeBridgeController: UIViewController, WKScriptMessageHandler, WK
         case "openSiteSwitcher":
             DispatchQueue.main.async {
                 self.presentSiteSwitcher()
+            }
+
+        case "setPlaybackState":
+            let isPlaying = (body["isPlaying"] as? Bool) ?? false
+            let title = (body["title"] as? String) ?? ""
+            let artist = (body["artist"] as? String) ?? ""
+            let album = (body["album"] as? String) ?? ""
+            DispatchQueue.main.async {
+                if title.isEmpty {
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+                    return
+                }
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+                    MPMediaItemPropertyTitle: title,
+                    MPMediaItemPropertyArtist: artist,
+                    MPMediaItemPropertyAlbumTitle: album,
+                    MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
+                ]
             }
 
         default:

@@ -89,6 +89,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
   const seekIntervalRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
   const wokeOnPressRef = useRef(false);
+  const startedOnButtonRef = useRef(false);
 
   const style = WHEEL_STYLE[theme];
 
@@ -109,6 +110,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
 
   const startButtonHold = (kind: 'menu' | 'play' | 'select' | 'next' | 'prev') => {
     clearHoldTimers();
+    startedOnButtonRef.current = true;
     longPressFiredRef.current = false;
     wokeOnPressRef.current = Boolean(onAnyInteraction?.());
     if (wokeOnPressRef.current) return;
@@ -181,7 +183,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
     accumulatedRef.current += delta;
     totalMovedRef.current += Math.abs(delta);
 
-    if (totalMovedRef.current > 10) {
+    if (totalMovedRef.current > (startedOnButtonRef.current ? 24 : 10)) {
       clearHoldTimers();
       if (!pointerCapturedRef.current && wheelRef.current) {
         try {
@@ -220,6 +222,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
     }
     pointerCapturedRef.current = false;
     draggingRef.current = false;
+    startedOnButtonRef.current = false;
   };
 
   // Native non-passive wheel listener to avoid Chrome passive listener console error
@@ -261,10 +264,12 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
       longPressFiredRef.current = false;
       return;
     }
-    if (totalMovedRef.current > 12) {
+    if (totalMovedRef.current > (startedOnButtonRef.current ? 24 : 12)) {
       totalMovedRef.current = 0;
+      startedOnButtonRef.current = false;
       return;
     }
+    startedOnButtonRef.current = false;
     playButtonTick(clickerEnabled);
     triggerHaptic(hapticLevel, 'tap');
     fn();

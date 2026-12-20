@@ -297,7 +297,20 @@ export function App() {
     nativeBridge.setThemeColor(themeColorMap[settings.theme] || '#d4d7dc', tk.isLight);
   }, [settings.theme, tk.deskBg, tk.isLight]);
 
-  // Sync volume when physical side volume buttons are pressed inside the native shell
+  // Refs so native shell mediaAction events always call the latest playback handlers
+  const mediaHandlersRef = useRef<{
+    isPlaying: boolean;
+    togglePlayPause: () => void;
+    playNext: () => void;
+    playPrev: () => void;
+  }>({
+    isPlaying: false,
+    togglePlayPause: () => {},
+    playNext: () => {},
+    playPrev: () => {},
+  });
+
+  // Sync volume & lock-screen media button events inside the native shell
   useEffect(() => {
     const unsub = nativeBridge.subscribe((event) => {
       if (event.type === 'volume') {
@@ -306,6 +319,19 @@ export function App() {
         setShowVolumeBar(true);
         if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
         volTimerRef.current = window.setTimeout(() => setShowVolumeBar(false), 1800);
+      } else if (event.type === 'mediaAction') {
+        const h = mediaHandlersRef.current;
+        if (event.action === 'toggle') {
+          h.togglePlayPause();
+        } else if (event.action === 'play' && !h.isPlaying) {
+          h.togglePlayPause();
+        } else if (event.action === 'pause' && h.isPlaying) {
+          h.togglePlayPause();
+        } else if (event.action === 'next') {
+          h.playNext();
+        } else if (event.action === 'prev') {
+          h.playPrev();
+        }
       }
     });
     if (nativeBridge.isNative()) {
@@ -429,6 +455,24 @@ export function App() {
       backendOnline: connection.backendOnline,
       onTrackBridged: handleTrackBridged,
     });
+
+  mediaHandlersRef.current = {
+    isPlaying: playback.isPlaying,
+    togglePlayPause,
+    playNext,
+    playPrev,
+  };
+
+  // Notify native Android/iOS shell for foreground background-audio service & lock-screen metadata
+  useEffect(() => {
+    const tr = playback.currentTrack;
+    nativeBridge.setPlaybackState({
+      isPlaying: playback.isPlaying,
+      title: tr?.title || '',
+      artist: tr?.artist || '',
+      album: tr?.album || '',
+    });
+  }, [playback.currentTrack, playback.isPlaying]);
 
   // Media Session API for lock-screen, notification, and Bluetooth headphone controls
   useEffect(() => {
@@ -1825,9 +1869,9 @@ export function App() {
       className="relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-200 md:h-auto md:min-h-[100dvh] md:overflow-visible"
       style={{ backgroundColor: tk.deskBg, color: tk.text }}
     >
-      {/* Offscreen YouTube IFrame Player Host */}
+      {/* Subtle in-viewport YouTube IFrame Player Host (prevents Chromium/WebView background throttling & resume stalls) */}
       <div
-        className="pointer-events-none fixed -left-[9999px] top-0 h-[180px] w-[320px] opacity-0"
+        className="pointer-events-none fixed right-0 bottom-0 -z-10 h-[2px] w-[2px] overflow-hidden opacity-[0.01]"
         aria-hidden="true"
       >
         <div id="yt-ipod-player" />

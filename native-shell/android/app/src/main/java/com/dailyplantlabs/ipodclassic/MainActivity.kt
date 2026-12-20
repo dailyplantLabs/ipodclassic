@@ -1,5 +1,6 @@
 package com.dailyplantlabs.ipodclassic
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
@@ -7,9 +8,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Color
 import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.BatteryManager
@@ -24,6 +28,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.util.TypedValue
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -40,11 +45,30 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
+
+/**
+ * Custom WebView that keeps Chromium media playback alive when the Activity
+ * moves to the background or the screen turns off while audio is active.
+ */
+class BackgroundWebView(context: Context) : WebView(context) {
+    @Volatile
+    var keepAliveInBackground: Boolean = false
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        if (keepAliveInBackground && visibility != View.VISIBLE) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        } else {
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
+}
 
 class MainActivity : AppCompatActivity() {
     data class SiteBookmark(val name: String, val url: String)
@@ -63,15 +87,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var prefs: SharedPreferences
-    private lateinit var webView: WebView
+    private lateinit var webView: BackgroundWebView
     private lateinit var audioManager: AudioManager
     private lateinit var vibrator: Vibrator
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var mediaReceiverRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var suppressNextVolumeEcho = false
     private var lastVolumeSent = -1f
     private var currentMainUrl: String = HOME_URL
     private var lastThreeFingerAt = 0L
     private var switcherDialog: AlertDialog? = null
+
+    private val mediaActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_MEDIA_ACTION) ?: return
+            pushMediaActionEvent(action)
+        }
+    }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -113,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
 
-        webView = WebView(this).apply {
+        webView = BackgroundWebView(this).apply {
             setBackgroundColor(Color.parseColor("#d4d7dc"))
             overScrollMode = WebView.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -170,11 +203,31 @@ class MainActivity : AppCompatActivity() {
         setContentView(webView)
 
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ContextCompat.registerReceiver(
+            this,
+            mediaActionReceiver,
+            IntentFilter(MediaPlaybackService.BROADCAST_MEDIA_ACTION),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        mediaReceiverRegistered = true
         contentResolver.registerContentObserver(
             Settings.System.CONTENT_URI,
             true,
             volumeObserver
         )
+
+        // Request notification permission once on Android 13+ so lock-screen controls appear
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    100
+                )
+            }
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -199,16 +252,67 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Ensure WebView timers/media stay active when returning from background
+        webView.onResume()
+        webView.resumeTimers()
+    }
+
     override fun onDestroy() {
         switcherDialog?.dismiss()
+        abandonAudioFocus()
+        MediaPlaybackService.stop(this)
         try {
             unregisterReceiver(batteryReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        if (mediaReceiverRegistered) {
+            try {
+                unregisterReceiver(mediaActionReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            mediaReceiverRegistered = false
+        }
         contentResolver.unregisterContentObserver(volumeObserver)
+        webView.keepAliveInBackground = false
         webView.removeJavascriptInterface("IPodAndroidBridge")
         webView.destroy()
         super.onDestroy()
+    }
+
+    private fun requestAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (audioFocusRequest == null) {
+                audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAcceptsDelayedFocusGain(true)
+                    .setWillPauseWhenDucked(false)
+                    .build()
+            }
+            audioFocusRequest?.let { audioManager.requestAudioFocus(it) }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+        }
+    }
+
+    private fun pushMediaActionEvent(action: String) {
+        if (!isBridgeAllowed(currentMainUrl)) return
+        val safe = when (action) {
+            "toggle", "play", "pause", "next", "prev" -> action
+            else -> return
+        }
+        val js = "window.__IPOD_NATIVE_EVENT__?.({type:'mediaAction',action:'$safe'});"
+        mainHandler.post { webView.evaluateJavascript(js, null) }
     }
 
     private fun extractHost(url: String?): String? {
@@ -560,6 +664,36 @@ class MainActivity : AppCompatActivity() {
         fun openSiteSwitcher() {
             if (!isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { showSiteSwitcherDialog() }
+        }
+
+        @JavascriptInterface
+        fun setPlaybackState(isPlaying: Boolean, title: String, artist: String, album: String) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post {
+                val hasTrack = title.isNotBlank()
+                webView.keepAliveInBackground = isPlaying || hasTrack
+                if (isPlaying) {
+                    requestAudioFocus()
+                    MediaPlaybackService.update(
+                        this@MainActivity,
+                        isPlaying = true,
+                        title = title,
+                        artist = artist,
+                        album = album
+                    )
+                } else if (hasTrack) {
+                    MediaPlaybackService.update(
+                        this@MainActivity,
+                        isPlaying = false,
+                        title = title,
+                        artist = artist,
+                        album = album
+                    )
+                } else {
+                    abandonAudioFocus()
+                    MediaPlaybackService.stop(this@MainActivity)
+                }
+            }
         }
     }
 }
