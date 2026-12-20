@@ -162,6 +162,7 @@ def _run_build_worker(
     app_id: str,
     start_url: str,
     allow_bridge: bool,
+    hide_status_bar: bool,
     output_dir: str,
     app_icon_tmp: Path | None,
     notif_icon_tmp: Path | None,
@@ -224,8 +225,10 @@ def _run_build_worker(
             f"-PcustomAppName={app_name}",
             f"-PcustomStartUrl={start_url}",
             f"-PcustomAllowedHosts={allowed_csv}",
+            f"-PcustomHideStatusBar={'true' if hide_status_bar else 'false'}",
         ]
-        append_log(f"패키지 ID: {app_id} | 앱 이름: {app_name}", "Gradle APK 빌드 중", 30)
+        sb_label = "숨김 (전체화면)" if hide_status_bar else "표시"
+        append_log(f"패키지 ID: {app_id} | 앱 이름: {app_name} | 상태바: {sb_label}", "Gradle APK 빌드 중", 30)
         append_log(f"허용 브릿지 도메인: {allowed_csv}")
 
         proc = subprocess.Popen(
@@ -333,6 +336,7 @@ def api_build() -> tuple[Response, int]:
     app_id = (request.form.get("appId") or "").strip()
     start_url = (request.form.get("startUrl") or "").strip()
     allow_bridge = (request.form.get("allowBridge") or "true").lower() == "true"
+    hide_status_bar = (request.form.get("hideStatusBar") or "true").lower() == "true"
     output_dir = (request.form.get("outputDir") or desktop_dir()).strip()
 
     if not app_name:
@@ -380,7 +384,16 @@ def api_build() -> tuple[Response, int]:
 
     thread = threading.Thread(
         target=_run_build_worker,
-        args=(app_name, app_id, start_url, allow_bridge, output_dir, app_icon_tmp, notif_icon_tmp),
+        args=(
+            app_name,
+            app_id,
+            start_url,
+            allow_bridge,
+            hide_status_bar,
+            output_dir,
+            app_icon_tmp,
+            notif_icon_tmp,
+        ),
         daemon=True,
     )
     thread.start()

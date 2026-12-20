@@ -490,6 +490,11 @@
               <input id="allowBridge" type="checkbox" checked />
               <span>이 도메인에 네이티브 브릿지 허용 (실제 볼륨 · 햅틱 · 배터리)</span>
             </label>
+            <label class="check-row">
+              <input id="hideStatusBar" type="checkbox" checked />
+              <span>상단 상태바 숨기기 (전체화면 · iPod 클래식 스타일)</span>
+            </label>
+            <p class="hint" style="margin-left:21px;">체크 해제 시 휴대폰 상단 시계·배터리 상태바가 그대로 보입니다.</p>
           </div>
 
           <div class="field">
@@ -793,6 +798,7 @@
       fd.append('appId', el('appId').value.trim());
       fd.append('startUrl', el('startUrl').value.trim());
       fd.append('allowBridge', el('allowBridge').checked ? 'true' : 'false');
+      fd.append('hideStatusBar', el('hideStatusBar').checked ? 'true' : 'false');
       fd.append('outputDir', el('outputDir').value.trim());
       if (appIconFile) fd.append('appIcon', appIconFile);
       if (notifIconFile) fd.append('notifIcon', notifIconFile);

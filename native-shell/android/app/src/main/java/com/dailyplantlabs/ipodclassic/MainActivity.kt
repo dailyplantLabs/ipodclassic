@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_ALLOWED_HOSTS = "allowed_bridge_hosts"
         private const val KEY_LAST_URL = "last_url"
+        private const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
         private const val EXTRA_SHORTCUT_URL = "shortcut_url"
 
         private val NOTIF_PRESETS = listOf(
@@ -211,8 +212,9 @@ class MainActivity : AppCompatActivity() {
             ?: HOME_URL
         currentMainUrl = initialUrl
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.setDecorFitsSystemWindows(window, !isStatusBarHidden())
         window.decorView.setBackgroundColor(Color.parseColor("#d4d7dc"))
+        applyImmersiveMode()
         applySystemBarAppearance(isLight = true)
 
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -832,6 +834,23 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(10), 0, dp(4))
         })
 
+        val statusBarSwitch = Switch(this).apply {
+            text = "상단 상태바 숨기기 (전체화면)"
+            textSize = 13f
+            isChecked = isStatusBarHidden()
+            setPadding(0, dp(2), 0, dp(6))
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, checked).apply()
+                applyImmersiveMode()
+                Toast.makeText(
+                    this@MainActivity,
+                    if (checked) "상단 상태바를 숨겼습니다" else "상단 상태바를 표시합니다",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        container.addView(statusBarSwitch)
+
         val notifNameRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
         }
@@ -980,17 +999,30 @@ class MainActivity : AppCompatActivity() {
         switcherDialog?.show()
     }
 
+    private fun isStatusBarHidden(): Boolean {
+        return prefs.getBoolean(KEY_HIDE_STATUS_BAR, BuildConfig.HIDE_STATUS_BAR)
+    }
+
     private fun applyImmersiveMode() {
+        val hide = isStatusBarHidden()
+        WindowCompat.setDecorFitsSystemWindows(window, !hide)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             window.attributes = window.attributes.apply {
-                layoutInDisplayCutoutMode =
+                layoutInDisplayCutoutMode = if (hide) {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                }
             }
         }
         val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.statusBars())
+        if (hide) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
     }
 
     private fun applySystemBarAppearance(isLight: Boolean) {

@@ -24,6 +24,8 @@ val customAllowedHosts = propString(
     "customAllowedHosts",
     "dailyplantlabs.github.io,localhost,127.0.0.1"
 )
+val customHideStatusBar = propString("customHideStatusBar", "true")
+    .equals("true", ignoreCase = true)
 
 android {
     namespace = "com.dailyplantlabs.ipodclassic"
@@ -44,6 +46,7 @@ android {
         buildConfigField("String", "DEFAULT_APP_NAME", escapeBuildConfigString(customAppName))
         buildConfigField("String", "DEFAULT_START_URL", escapeBuildConfigString(customStartUrl))
         buildConfigField("String", "DEFAULT_ALLOWED_HOSTS", escapeBuildConfigString(customAllowedHosts))
+        buildConfigField("boolean", "HIDE_STATUS_BAR", customHideStatusBar.toString())
     }
 
     buildTypes {

@@ -6,7 +6,8 @@
     [string]$IconPath = "",
     [string]$NotifIconPath = "",
     [string]$OutputDir = "",
-    [bool]$AllowBridgeForStartUrl = $true
+    [bool]$AllowBridgeForStartUrl = $true,
+    [bool]$HideStatusBar = $true
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -153,6 +154,7 @@ function Invoke-CustomBuild {
         [string]$bNotifIcon,
         [string]$bOutDir,
         [bool]$bAllowBridge,
+        [bool]$bHideStatusBar,
         [scriptblock]$Log
     )
 
@@ -239,7 +241,8 @@ function Invoke-CustomBuild {
                 "-PcustomAppId=$bId",
                 "-PcustomAppName=$bName",
                 "-PcustomStartUrl=$bUrl",
-                "-PcustomAllowedHosts=$allowedHostsCsv"
+                "-PcustomAllowedHosts=$allowedHostsCsv",
+                "-PcustomHideStatusBar=$($bHideStatusBar.ToString().ToLower())"
             )
             $out = & $gradleBat @args 2>&1
             $code = $LASTEXITCODE
@@ -272,7 +275,7 @@ function Invoke-CustomBuild {
 }
 
 if ($Silent) {
-    $result = Invoke-CustomBuild -bName $AppName -bId $AppId -bUrl $StartUrl -bIcon $IconPath -bNotifIcon $NotifIconPath -bOutDir $OutputDir -bAllowBridge $AllowBridgeForStartUrl -Log { param($m) Write-Host $m }
+    $result = Invoke-CustomBuild -bName $AppName -bId $AppId -bUrl $StartUrl -bIcon $IconPath -bNotifIcon $NotifIconPath -bOutDir $OutputDir -bAllowBridge $AllowBridgeForStartUrl -bHideStatusBar $HideStatusBar -Log { param($m) Write-Host $m }
     Write-Output "APK_PATH=$result"
     exit 0
 }
@@ -415,6 +418,7 @@ $btnBuild.Add_Click({
             -bNotifIcon $tbNotif.Text `
             -bOutDir $tbOut.Text `
             -bAllowBridge $cbBridge.Checked `
+            -bHideStatusBar $true `
             -Log {
                 param($msg)
                 $tbLog.AppendText("`r`n$msg")
