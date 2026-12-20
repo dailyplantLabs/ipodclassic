@@ -8,25 +8,34 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.io.File
 
 class MediaPlaybackService : Service() {
     companion object {
         const val CHANNEL_ID = "ipod_media_playback"
         const val NOTIFICATION_ID = 1001
-        const val ACTION_UPDATE = "com.dailyplantlabs.ipodclassic.ACTION_UPDATE"
-        const val ACTION_STOP = "com.dailyplantlabs.ipodclassic.ACTION_STOP"
-        const val BROADCAST_MEDIA_ACTION = "com.dailyplantlabs.ipodclassic.MEDIA_ACTION"
+        const val ACTION_UPDATE = "ACTION_UPDATE"
+        const val ACTION_STOP = "ACTION_STOP"
+
+        const val PREFS_NAME = "ipod_universal_shell"
+        const val KEY_NOTIF_NAME = "custom_notif_name"
+        const val KEY_NOTIF_ICON_PRESET = "custom_notif_icon_preset"
+        const val NOTIF_LARGE_FILE = "custom_notif_large.png"
 
         const val EXTRA_IS_PLAYING = "is_playing"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_ALBUM = "album"
         const val EXTRA_MEDIA_ACTION = "media_action"
+
+        fun broadcastAction(context: Context): String = "${context.packageName}.MEDIA_ACTION"
 
         fun update(
             context: Context,
@@ -36,7 +45,7 @@ class MediaPlaybackService : Service() {
             album: String
         ) {
             val intent = Intent(context, MediaPlaybackService::class.java).apply {
-                action = ACTION_UPDATE
+                action = "${context.packageName}.$ACTION_UPDATE"
                 putExtra(EXTRA_IS_PLAYING, isPlaying)
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_ARTIST, artist)
@@ -69,17 +78,24 @@ class MediaPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val stopAction = "${packageName}.$ACTION_STOP"
         when (intent?.action) {
-            ACTION_STOP -> {
+            stopAction -> {
                 releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             else -> {
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val appDisplayName = prefs.getString(KEY_NOTIF_NAME, null)
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: BuildConfig.DEFAULT_APP_NAME
+
                 val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, false) ?: false
-                val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "iPod Classic" }
-                val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { "Audio Player" }
+                val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { appDisplayName }
+                val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { appDisplayName }
                 val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
 
                 if (isPlaying) {
@@ -88,7 +104,7 @@ class MediaPlaybackService : Service() {
                     releaseWakeLock()
                 }
 
-                val notification = buildNotification(isPlaying, title, artist, album)
+                val notification = buildNotification(isPlaying, title, artist, album, appDisplayName)
                 val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
                 } else {
@@ -118,7 +134,7 @@ class MediaPlaybackService : Service() {
             if (existing == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "iPod Classic Playback",
+                    "${BuildConfig.DEFAULT_APP_NAME} Playback",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
                     description = "Keeps music playing in the background"
@@ -131,12 +147,40 @@ class MediaPlaybackService : Service() {
         }
     }
 
+    private fun resolveSmallIcon(preset: String?): Int {
+        return when (preset) {
+            "music" -> R.drawable.ic_notif_music
+            "play" -> R.drawable.ic_notif_play
+            "headphones" -> R.drawable.ic_notif_headphones
+            "radio" -> R.drawable.ic_notif_radio
+            "star" -> R.drawable.ic_notif_star
+            else -> R.drawable.ic_notif_custom
+        }
+    }
+
+    private fun resolveLargeIcon(): Bitmap? {
+        return try {
+            val customFile = File(filesDir, NOTIF_LARGE_FILE)
+            if (customFile.exists() && customFile.length() > 0) {
+                BitmapFactory.decodeFile(customFile.absolutePath)
+            } else {
+                BitmapFactory.decodeResource(resources, R.drawable.ic_notif_large)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun buildNotification(
         isPlaying: Boolean,
         title: String,
         artist: String,
-        album: String
+        album: String,
+        appDisplayName: String
     ): Notification {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val iconPreset = prefs.getString(KEY_NOTIF_ICON_PRESET, "custom")
+
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -148,7 +192,7 @@ class MediaPlaybackService : Service() {
         )
 
         fun actionPending(code: Int, mediaAction: String): PendingIntent {
-            val broadcast = Intent(BROADCAST_MEDIA_ACTION).apply {
+            val broadcast = Intent(broadcastAction(this)).apply {
                 setPackage(packageName)
                 putExtra(EXTRA_MEDIA_ACTION, mediaAction)
             }
@@ -167,11 +211,14 @@ class MediaPlaybackService : Service() {
             android.R.drawable.ic_media_play
         }
 
+        val statusSuffix = if (isPlaying) "재생 중" else "일시정지됨"
+        val subText = if (album.isNotBlank()) "$appDisplayName · $album" else "$appDisplayName · $statusSuffix"
+
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(resolveSmallIcon(iconPreset))
             .setContentTitle(title)
             .setContentText(artist)
-            .setSubText(album.ifBlank { if (isPlaying) "재생 중" else "일시정지됨" })
+            .setSubText(subText)
             .setContentIntent(contentPending)
             .setOngoing(isPlaying)
             .setOnlyAlertOnce(true)
@@ -182,6 +229,8 @@ class MediaPlaybackService : Service() {
             .addAction(toggleIcon, toggleLabel, actionPending(102, "toggle"))
             .addAction(android.R.drawable.ic_media_next, "다음", actionPending(103, "next"))
 
+        resolveLargeIcon()?.let { builder.setLargeIcon(it) }
+
         return builder.build()
     }
 
@@ -190,7 +239,7 @@ class MediaPlaybackService : Service() {
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
-            "iPodClassic::MediaPlaybackWakeLock"
+            "${packageName}::MediaPlaybackWakeLock"
         ).apply {
             setReferenceCounted(false)
             acquire(12L * 60L * 60L * 1000L) // 12-hour safety cap

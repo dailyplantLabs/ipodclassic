@@ -3,16 +3,47 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+fun propString(name: String, default: String): String {
+    val raw = project.findProperty(name)?.toString()?.trim()
+    return if (raw.isNullOrEmpty()) default else raw
+}
+
+fun escapeBuildConfigString(value: String): String {
+    val escaped = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "")
+        .replace("\r", "")
+    return "\"$escaped\""
+}
+
+val customAppId = propString("customAppId", "com.dailyplantlabs.ipodclassic")
+val customAppName = propString("customAppName", "iPod Classic")
+val customStartUrl = propString("customStartUrl", "https://dailyplantlabs.github.io/ipodclassic/")
+val customAllowedHosts = propString(
+    "customAllowedHosts",
+    "dailyplantlabs.github.io,localhost,127.0.0.1"
+)
+
 android {
     namespace = "com.dailyplantlabs.ipodclassic"
     compileSdk = 35
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
-        applicationId = "com.dailyplantlabs.ipodclassic"
+        applicationId = customAppId
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
+
+        manifestPlaceholders["appName"] = customAppName
+        buildConfigField("String", "DEFAULT_APP_NAME", escapeBuildConfigString(customAppName))
+        buildConfigField("String", "DEFAULT_START_URL", escapeBuildConfigString(customStartUrl))
+        buildConfigField("String", "DEFAULT_ALLOWED_HOSTS", escapeBuildConfigString(customAllowedHosts))
     }
 
     buildTypes {

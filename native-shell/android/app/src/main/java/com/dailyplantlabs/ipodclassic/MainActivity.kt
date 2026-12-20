@@ -10,6 +10,8 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioAttributes
@@ -44,13 +46,19 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 /**
@@ -74,16 +82,29 @@ class MainActivity : AppCompatActivity() {
     data class SiteBookmark(val name: String, val url: String)
 
     companion object {
-        private const val HOME_URL = "https://dailyplantlabs.github.io/ipodclassic/"
+        private val HOME_URL: String get() = BuildConfig.DEFAULT_START_URL
         private const val PREFS_NAME = "ipod_universal_shell"
         private const val KEY_BOOKMARKS = "bookmarks"
         private const val KEY_ALLOWED_HOSTS = "allowed_bridge_hosts"
         private const val KEY_LAST_URL = "last_url"
-        private val DEFAULT_ALLOWED_HOSTS = setOf(
-            "dailyplantlabs.github.io",
-            "localhost",
-            "127.0.0.1"
+        private const val EXTRA_SHORTCUT_URL = "shortcut_url"
+
+        private val NOTIF_PRESETS = listOf(
+            "custom" to "기본/커스텀",
+            "music" to "음표",
+            "play" to "재생 버튼",
+            "headphones" to "헤드폰",
+            "radio" to "라디오",
+            "star" to "별"
         )
+
+        private fun defaultAllowedHosts(): Set<String> {
+            return BuildConfig.DEFAULT_ALLOWED_HOSTS
+                .split(",")
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }
     }
 
     private lateinit var prefs: SharedPreferences
@@ -95,9 +116,48 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var suppressNextVolumeEcho = false
     private var lastVolumeSent = -1f
-    private var currentMainUrl: String = HOME_URL
+    private var currentMainUrl: String = BuildConfig.DEFAULT_START_URL
     private var lastThreeFingerAt = 0L
     private var switcherDialog: AlertDialog? = null
+
+    private var lastPlaybackPlaying = false
+    private var lastPlaybackTitle = ""
+    private var lastPlaybackArtist = ""
+    private var lastPlaybackAlbum = ""
+
+    private var pendingShortcutName: String = ""
+    private var pendingShortcutUrl: String = ""
+
+    private val pickNotifImageLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val scaled = decodeScaledBitmap(uri, 256)
+            if (scaled != null) {
+                val outFile = File(filesDir, MediaPlaybackService.NOTIF_LARGE_FILE)
+                FileOutputStream(outFile).use { fos ->
+                    scaled.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                }
+                scaled.recycle()
+                refreshActiveNotification()
+                Toast.makeText(this, "알림창 이미지가 변경되었습니다", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "이미지를 불러올 수 없습니다", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "이미지 저장에 실패했습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val pickShortcutImageLauncher = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val name = pendingShortcutName.ifBlank { BuildConfig.DEFAULT_APP_NAME }
+        val url = pendingShortcutUrl.ifBlank { currentMainUrl }
+        val iconBmp = if (uri != null) decodeScaledBitmap(uri, 256) else null
+        pinCustomShortcut(name, url, iconBmp)
+    }
 
     private val mediaActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -128,9 +188,13 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.contains(KEY_ALLOWED_HOSTS)) {
-            prefs.edit().putStringSet(KEY_ALLOWED_HOSTS, DEFAULT_ALLOWED_HOSTS).apply()
+            prefs.edit().putStringSet(KEY_ALLOWED_HOSTS, defaultAllowedHosts()).apply()
         }
-        val initialUrl = prefs.getString(KEY_LAST_URL, HOME_URL)?.takeIf { it.isNotBlank() } ?: HOME_URL
+
+        val shortcutUrl = intent?.getStringExtra(EXTRA_SHORTCUT_URL)?.takeIf { it.isNotBlank() }
+        val initialUrl = shortcutUrl
+            ?: prefs.getString(KEY_LAST_URL, HOME_URL)?.takeIf { it.isNotBlank() }
+            ?: HOME_URL
         currentMainUrl = initialUrl
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -161,7 +225,7 @@ class MainActivity : AppCompatActivity() {
             addJavascriptInterface(AndroidBridge(), "IPodAndroidBridge")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
                     if (!url.isNullOrBlank()) {
                         currentMainUrl = url
@@ -206,7 +270,7 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.registerReceiver(
             this,
             mediaActionReceiver,
-            IntentFilter(MediaPlaybackService.BROADCAST_MEDIA_ACTION),
+            IntentFilter(MediaPlaybackService.broadcastAction(this)),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         mediaReceiverRegistered = true
@@ -241,6 +305,15 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val shortcutUrl = intent.getStringExtra(EXTRA_SHORTCUT_URL)?.takeIf { it.isNotBlank() }
+        if (shortcutUrl != null) {
+            loadSite(shortcutUrl)
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN && ev.pointerCount >= 3) {
             val now = System.currentTimeMillis()
@@ -254,7 +327,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Ensure WebView timers/media stay active when returning from background
         webView.onResume()
         webView.resumeTimers()
     }
@@ -279,6 +351,58 @@ class MainActivity : AppCompatActivity() {
         webView.removeJavascriptInterface("IPodAndroidBridge")
         webView.destroy()
         super.onDestroy()
+    }
+
+    private fun decodeScaledBitmap(uri: Uri, targetSize: Int): Bitmap? {
+        val raw = contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)
+        } ?: return null
+        val size = minOf(raw.width, raw.height).coerceAtLeast(1)
+        val left = (raw.width - size) / 2
+        val top = (raw.height - size) / 2
+        val square = Bitmap.createBitmap(raw, left, top, size, size)
+        val scaled = Bitmap.createScaledBitmap(square, targetSize, targetSize, true)
+        if (square != raw && square != scaled) square.recycle()
+        if (raw != scaled) raw.recycle()
+        return scaled
+    }
+
+    private fun pinCustomShortcut(name: String, url: String, customBmp: Bitmap?) {
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
+            Toast.makeText(this, "이 런처는 홈 화면 바로가기 추가를 지원하지 않습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            putExtra(EXTRA_SHORTCUT_URL, url)
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val icon = if (customBmp != null) {
+            IconCompat.createWithBitmap(customBmp)
+        } else {
+            IconCompat.createWithResource(this, R.mipmap.ic_launcher)
+        }
+        val shortcutId = "shortcut_${url.hashCode()}_${System.currentTimeMillis()}"
+        val info = ShortcutInfoCompat.Builder(this, shortcutId)
+            .setShortLabel(name.take(24))
+            .setLongLabel(name.take(48))
+            .setIcon(icon)
+            .setIntent(launchIntent)
+            .build()
+        ShortcutManagerCompat.requestPinShortcut(this, info, null)
+        Toast.makeText(this, "홈 화면 추가 요청을 보냈습니다: $name", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun refreshActiveNotification() {
+        if (lastPlaybackPlaying || lastPlaybackTitle.isNotBlank()) {
+            MediaPlaybackService.update(
+                this,
+                isPlaying = lastPlaybackPlaying,
+                title = lastPlaybackTitle,
+                artist = lastPlaybackArtist,
+                album = lastPlaybackAlbum
+            )
+        }
     }
 
     private fun requestAudioFocus() {
@@ -325,7 +449,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun getAllowedHosts(): Set<String> {
-        return prefs.getStringSet(KEY_ALLOWED_HOSTS, DEFAULT_ALLOWED_HOSTS) ?: DEFAULT_ALLOWED_HOSTS
+        return prefs.getStringSet(KEY_ALLOWED_HOSTS, defaultAllowedHosts()) ?: defaultAllowedHosts()
     }
 
     private fun isBridgeAllowed(url: String?): Boolean {
@@ -376,7 +500,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (list.isEmpty()) {
-            list.add(SiteBookmark("iPod Classic", HOME_URL))
+            list.add(SiteBookmark(BuildConfig.DEFAULT_APP_NAME, HOME_URL))
         }
         return list
     }
@@ -407,13 +531,53 @@ class MainActivity : AppCompatActivity() {
         ).toInt()
     }
 
+    private fun showAddShortcutDialog() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        val nameInput = EditText(this).apply {
+            hint = "아이콘 이름"
+            setText(webView.title?.trim()?.take(24)?.ifEmpty { BuildConfig.DEFAULT_APP_NAME } ?: BuildConfig.DEFAULT_APP_NAME)
+            isSingleLine = true
+        }
+        val urlInput = EditText(this).apply {
+            hint = "https://..."
+            setText(currentMainUrl)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        layout.addView(TextView(this).apply { text = "홈 화면 이름"; textSize = 12f })
+        layout.addView(nameInput)
+        layout.addView(TextView(this).apply { text = "열릴 URL"; textSize = 12f; setPadding(0, dp(8), 0, 0) })
+        layout.addView(urlInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("홈 화면 커스텀 아이콘 추가")
+            .setView(layout)
+            .setPositiveButton("갤러리 아이콘 선택") { _, _ ->
+                pendingShortcutName = nameInput.text.toString().trim().ifEmpty { BuildConfig.DEFAULT_APP_NAME }
+                pendingShortcutUrl = normalizeUrl(urlInput.text.toString())
+                pickShortcutImageLauncher.launch("image/*")
+            }
+            .setNeutralButton("기본 아이콘으로 추가") { _, _ ->
+                val name = nameInput.text.toString().trim().ifEmpty { BuildConfig.DEFAULT_APP_NAME }
+                val url = normalizeUrl(urlInput.text.toString())
+                pinCustomShortcut(name, url, null)
+            }
+            .setNegativeButton("취소", null)
+            .show()
+    }
+
     private fun showSiteSwitcherDialog() {
         switcherDialog?.dismiss()
         val currentHost = extractHost(currentMainUrl)
+        val rootScroll = ScrollView(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(10))
         }
+        rootScroll.addView(container)
 
         // URL input row
         val urlRow = LinearLayout(this).apply {
@@ -450,7 +614,7 @@ class MainActivity : AppCompatActivity() {
             return Button(this).apply {
                 text = label
                 isEnabled = enabled
-                textSize = 12f
+                textSize = 11f
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnClickListener {
                     action()
@@ -461,7 +625,7 @@ class MainActivity : AppCompatActivity() {
         navRow.addView(navButton("← 뒤로", webView.canGoBack()) { webView.goBack() })
         navRow.addView(navButton("→ 앞으로", webView.canGoForward()) { webView.goForward() })
         navRow.addView(navButton("↻ 새로고침") { webView.reload() })
-        navRow.addView(navButton("iPod 홈") { loadSite(HOME_URL) })
+        navRow.addView(navButton("홈") { loadSite(HOME_URL) })
         container.addView(navRow)
 
         // Security allowlist toggle for current domain
@@ -470,7 +634,7 @@ class MainActivity : AppCompatActivity() {
                 text = "네이티브 브릿지 허용 ($currentHost)"
                 textSize = 13f
                 isChecked = isBridgeAllowed(currentMainUrl)
-                setPadding(0, dp(6), 0, dp(10))
+                setPadding(0, dp(4), 0, dp(8))
                 setOnCheckedChangeListener { _, checked ->
                     setHostBridgeAllowed(currentHost, checked)
                     Toast.makeText(
@@ -483,10 +647,95 @@ class MainActivity : AppCompatActivity() {
             container.addView(bridgeSwitch)
         }
 
+        // App & Notification Customization section
+        container.addView(TextView(this).apply {
+            text = "앱 · 알림창 꾸미기"
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f
+            setPadding(0, dp(10), 0, dp(4))
+        })
+
+        val notifNameRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val currentNotifName = prefs.getString(MediaPlaybackService.KEY_NOTIF_NAME, null)
+            ?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_APP_NAME
+        val notifNameInput = EditText(this).apply {
+            hint = "알림창 표시 이름"
+            setText(currentNotifName)
+            isSingleLine = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val saveNotifNameBtn = Button(this).apply {
+            text = "적용"
+            textSize = 12f
+            setOnClickListener {
+                val entered = notifNameInput.text.toString().trim()
+                prefs.edit().putString(
+                    MediaPlaybackService.KEY_NOTIF_NAME,
+                    entered.ifEmpty { BuildConfig.DEFAULT_APP_NAME }
+                ).apply()
+                refreshActiveNotification()
+                Toast.makeText(this@MainActivity, "알림창 이름이 적용되었습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+        notifNameRow.addView(notifNameInput)
+        notifNameRow.addView(saveNotifNameBtn)
+        container.addView(notifNameRow)
+
+        val currentPreset = prefs.getString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, "custom")
+        val presetLabel = NOTIF_PRESETS.firstOrNull { it.first == currentPreset }?.second ?: "기본/커스텀"
+        val presetBtn = Button(this).apply {
+            text = "알림 작은 아이콘 변경 (현재: $presetLabel)"
+            textSize = 12f
+            isAllCaps = false
+            setOnClickListener {
+                val idx = NOTIF_PRESETS.indexOfFirst { it.first == prefs.getString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, "custom") }
+                val next = NOTIF_PRESETS[(idx + 1) % NOTIF_PRESETS.size]
+                prefs.edit().putString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, next.first).apply()
+                text = "알림 작은 아이콘 변경 (현재: ${next.second})"
+                refreshActiveNotification()
+                Toast.makeText(this@MainActivity, "알림 아이콘: ${next.second}", Toast.LENGTH_SHORT).show()
+            }
+        }
+        container.addView(presetBtn)
+
+        val notifImgRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val pickNotifBtn = Button(this).apply {
+            text = "알림 큰 아이콘 (갤러리)"
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { pickNotifImageLauncher.launch("image/*") }
+        }
+        val resetNotifBtn = Button(this).apply {
+            text = "이미지 초기화"
+            textSize = 11f
+            setOnClickListener {
+                File(filesDir, MediaPlaybackService.NOTIF_LARGE_FILE).delete()
+                refreshActiveNotification()
+                Toast.makeText(this@MainActivity, "기본 알림 이미지로 복원됨", Toast.LENGTH_SHORT).show()
+            }
+        }
+        notifImgRow.addView(pickNotifBtn)
+        notifImgRow.addView(resetNotifBtn)
+        container.addView(notifImgRow)
+
+        val addShortcutBtn = Button(this).apply {
+            text = "+ 홈 화면에 커스텀 앱 아이콘 추가"
+            textSize = 12f
+            setOnClickListener {
+                switcherDialog?.dismiss()
+                showAddShortcutDialog()
+            }
+        }
+        container.addView(addShortcutBtn)
+
         // Bookmark header & add button
         val bmHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, dp(10), 0, dp(4))
         }
         val bmTitle = TextView(this).apply {
             text = "북마크 (길게 눌러 삭제)"
@@ -495,7 +744,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val addBmBtn = Button(this).apply {
-            text = "+ 현재 사이트 저장"
+            text = "+ 현재 저장"
             textSize = 11f
             setOnClickListener {
                 val list = loadBookmarks()
@@ -516,15 +765,6 @@ class MainActivity : AppCompatActivity() {
         bmHeader.addView(addBmBtn)
         container.addView(bmHeader)
 
-        val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(220)
-            )
-        }
-        val bmListLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
         val bookmarks = loadBookmarks()
         for (bm in bookmarks) {
             val row = Button(this).apply {
@@ -544,13 +784,11 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
             }
-            bmListLayout.addView(row)
+            container.addView(row)
         }
-        scroll.addView(bmListLayout)
-        container.addView(scroll)
 
         val hint = TextView(this).apply {
-            text = "팁: 어느 사이트에서든 화면을 3손가락으로 탭하면 이 메뉴가 열립니다."
+            text = "패키지 ID: $packageName\n팁: 어느 사이트에서든 3손가락 탭으로 이 메뉴를 열 수 있습니다."
             textSize = 11f
             setTextColor(Color.GRAY)
             setPadding(0, dp(8), 0, 0)
@@ -558,8 +796,8 @@ class MainActivity : AppCompatActivity() {
         container.addView(hint)
 
         switcherDialog = AlertDialog.Builder(this)
-            .setTitle("Universal WebView Shell")
-            .setView(container)
+            .setTitle("${BuildConfig.DEFAULT_APP_NAME} · Shell")
+            .setView(rootScroll)
             .setNegativeButton("닫기", null)
             .create()
         switcherDialog?.show()
@@ -670,6 +908,11 @@ class MainActivity : AppCompatActivity() {
         fun setPlaybackState(isPlaying: Boolean, title: String, artist: String, album: String) {
             if (!isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
+                lastPlaybackPlaying = isPlaying
+                lastPlaybackTitle = title
+                lastPlaybackArtist = artist
+                lastPlaybackAlbum = album
+
                 val hasTrack = title.isNotBlank()
                 webView.keepAliveInBackground = isPlaying || hasTrack
                 if (isPlaying) {
