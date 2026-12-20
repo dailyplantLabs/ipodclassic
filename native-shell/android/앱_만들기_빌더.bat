@@ -1,4 +1,4 @@
 @echo off
 chcp 65001 >nul
-powershell -NoProfile -ExecutionPolicy Bypass -STA -File "%~dp0build_custom_apk.ps1"
-if errorlevel 1 pause
+start "" /B pythonw "%~dp0apk_builder_web.py"
+exit /b 0

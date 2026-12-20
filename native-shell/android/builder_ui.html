@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>커스텀 Android APK 빌더</title>
+  <style>
+    :root {
+      --bg: #eef0f4;
+      --surface: #ffffff;
+      --surface-muted: #f5f6f8;
+      --border: #d9dde5;
+      --text: #181a1f;
+      --muted: #5f6573;
+      --accent: #1d70e0;
+      --accent-hover: #155bc0;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --warn-bg: #fef3c7;
+      --warn-text: #92400e;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Noto Sans KR", "Segoe UI", sans-serif;
+      font-size: 13px;
+    }
+    .shell {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 18px 20px 26px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: #d4d7dc;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .env-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+    .env-chip.warn {
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card-title {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .field { margin-bottom: 13px; }
+    .field:last-child { margin-bottom: 0; }
+    label.lbl {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: var(--text);
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: #e0edff;
+      color: #1453a8;
+    }
+    .badge.default {
+      background: var(--surface-muted);
+      color: var(--muted);
+    }
+    input[type="text"], input[type="url"] {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input[type="text"]:focus, input[type="url"]:focus {
+      border-color: var(--accent);
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .row input { flex: 1; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: var(--surface-muted);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: #e8ebf0; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 800;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-danger {
+      background: #fff;
+      color: #6b7280;
+      font-size: 11.5px;
+      padding: 6px 10px;
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: var(--err-bg);
+      color: var(--err-text);
+      border-color: #fecaca;
+    }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .preset-btn {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-muted);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .preset-btn:hover { background: #e0edff; color: #1453a8; border-color: #b6d4fe; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .check-row input { accent-color: var(--accent); }
+    .drop-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .dropzone {
+      position: relative;
+      border: 1.5px dashed #bfc6d4;
+      border-radius: 10px;
+      background: var(--surface-muted);
+      padding: 12px 10px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: #eaf3ff;
+    }
+    .dropzone img {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+      background: #fff;
+      margin-bottom: 6px;
+    }
+    .dropzone .dz-title { font-size: 11.5px; font-weight: 700; color: var(--text); }
+    .dropzone .dz-sub { font-size: 10.5px; color: var(--muted); margin-top: 2px; word-break: break-all; }
+    .dz-clear {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      border: none;
+      background: #e5e7eb;
+      color: #374151;
+      border-radius: 999px;
+      width: 20px;
+      height: 20px;
+      font-size: 11px;
+      font-weight: 800;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    .dz-clear.show { display: inline-flex; }
+    .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+    /* Right Preview Column */
+    .preview-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .home-preview {
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      background: #20232a;
+      border-radius: 12px;
+      padding: 18px 12px;
+      color: #f4f4f5;
+    }
+    .icon-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 7px;
+      width: 110px;
+    }
+    .icon-tile img {
+      width: 58px;
+      height: 58px;
+      object-fit: cover;
+      background: #d4d7dc;
+      border: 1px solid rgba(255,255,255,0.16);
+    }
+    .icon-tile.square img { border-radius: 14px; }
+    .icon-tile.round img { border-radius: 999px; }
+    .icon-tile .cap {
+      font-size: 11.5px;
+      font-weight: 600;
+      max-width: 108px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .icon-tile .subcap {
+      font-size: 10px;
+      color: #9ca3af;
+      margin-top: -5px;
+    }
+
+    .notif-preview {
+      background: #17191f;
+      color: #f4f4f5;
+      border-radius: 14px;
+      padding: 12px 14px;
+      border: 1px solid #2b2f3a;
+    }
+    .notif-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #cbd5e1;
+      margin-bottom: 8px;
+    }
+    .notif-small-badge {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      background: rgba(255,255,255,0.14);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .notif-small-badge img {
+      width: 13px;
+      height: 13px;
+      object-fit: contain;
+      filter: brightness(0) invert(1);
+    }
+    .notif-body {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .notif-text { min-width: 0; flex: 1; }
+    .notif-title { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .notif-artist { font-size: 11.5px; color: #9ca3af; margin-top: 2px; }
+    .notif-large {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #2c313d;
+      flex-shrink: 0;
+    }
+    .notif-controls {
+      display: flex;
+      gap: 18px;
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      font-size: 11px;
+      color: #d1d5db;
+      font-weight: 700;
+    }
+
+    /* Progress & Log */
+    .progress-bar-wrap {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      overflow: hidden;
+      margin: 8px 0 6px;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.3s ease;
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+    .log-box {
+      margin-top: 8px;
+      background: #14161b;
+      color: #d4d8e1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 11px;
+      line-height: 1.5;
+      height: 150px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .result-banner {
+      display: none;
+      margin-top: 10px;
+      padding: 11px 12px;
+      border-radius: 10px;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .result-banner.err {
+      background: var(--err-bg);
+      color: var(--err-text);
+    }
+    .result-banner.show { display: block; }
+    .result-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .result-actions .btn {
+      background: #fff;
+      border-color: rgba(22, 101, 52, 0.25);
+      color: #166534;
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img id="topBrandIcon" class="brand-icon" src="/api/default-icon" alt="logo" />
+        <div>
+          <h1>커스텀 Android APK 빌더</h1>
+          <p>앱 이름 · 앱 아이콘 · 알림창 아이콘 변경 · 한 핸드폰 다중 설치</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="envChip" class="env-chip">환경 확인 중...</span>
+        <button id="btnShutdown" class="btn btn-danger" type="button" title="백그라운드 빌더 종료">빌더 종료</button>
+      </div>
+    </header>
+
+    <main class="grid">
+      <!-- Left: Settings Form -->
+      <section class="card">
+        <h2 class="card-title">앱 설정</h2>
+        <form id="buildForm">
+          <div class="field">
+            <label class="lbl" for="appName">1. 앱 이름</label>
+            <input id="appName" type="text" value="iPod Classic" maxlength="40" required placeholder="예: 내 뮤직 플레이어" />
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="appId">
+              <span>2. 고유 패키지 ID</span>
+              <span id="multiBadge" class="badge default">기본 앱 덮어쓰기</span>
+            </label>
+            <div class="row">
+              <input id="appId" type="text" value="com.dailyplantlabs.ipodclassic" required placeholder="com.dailyplantlabs.myapp2" />
+              <button id="btnGenId" class="btn" type="button">새 ID 자동 생성</button>
+            </div>
+            <p class="hint">한 핸드폰에 여러 개를 설치하려면 앱마다 패키지 ID를 다르게 설정하세요.</p>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="startUrl">3. 시작 웹사이트 URL</label>
+            <input id="startUrl" type="url" value="https://dailyplantlabs.github.io/ipodclassic/" required placeholder="https://example.com" />
+            <div class="presets">
+              <button type="button" class="preset-btn" data-url="https://dailyplantlabs.github.io/ipodclassic/" data-name="iPod Classic">iPod Classic</button>
+              <button type="button" class="preset-btn" data-url="https://music.youtube.com" data-name="YT Music">YouTube Music</button>
+              <button type="button" class="preset-btn" data-url="" data-name="">직접 입력</button>
+            </div>
+            <label class="check-row">
+              <input id="allowBridge" type="checkbox" checked />
+              <span>이 도메인에 네이티브 브릿지 허용 (실제 볼륨 · 햅틱 · 배터리)</span>
+            </label>
+          </div>
+
+          <div class="field">
+            <label class="lbl">4. 아이콘 이미지 (드래그 또는 클릭)</label>
+            <div class="drop-grid">
+              <div id="appIconZone" class="dropzone">
+                <button id="clearAppIcon" type="button" class="dz-clear" title="초기화">×</button>
+                <img id="appIconThumb" src="/api/default-icon" alt="앱 아이콘" />
+                <div class="dz-title">앱 아이콘 (PNG/JPG)</div>
+                <div id="appIconLabel" class="dz-sub">기본 iPod 아이콘 사용</div>
+                <input id="appIconInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              </div>
+
+              <div id="notifIconZone" class="dropzone">
+                <button id="clearNotifIcon" type="button" class="dz-clear" title="초기화">×</button>
+                <img id="notifIconThumb" src="/api/default-icon" alt="알림창 아이콘" />
+                <div class="dz-title">알림창 아이콘 (선택)</div>
+                <div id="notifIconLabel" class="dz-sub">비워두면 앱 아이콘 공유</div>
+                <input id="notifIconInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="outputDir">5. APK 저장 폴더</label>
+            <input id="outputDir" type="text" placeholder="C:\Users\kang\Desktop" />
+          </div>
+
+          <button id="btnBuild" class="btn-primary" type="submit">APK 만들기</button>
+        </form>
+      </section>
+
+      <!-- Right: Live Preview + Build Status -->
+      <div class="preview-stack">
+        <section class="card">
+          <h2 class="card-title">홈 화면 아이콘 미리보기</h2>
+          <div class="home-preview">
+            <div class="icon-tile square">
+              <img id="prevSquareImg" src="/api/default-icon" alt="기본 아이콘" />
+              <span id="prevSquareName" class="cap">iPod Classic</span>
+              <span class="subcap">기본형</span>
+            </div>
+            <div class="icon-tile round">
+              <img id="prevRoundImg" src="/api/default-icon" alt="원형 아이콘" />
+              <span id="prevRoundName" class="cap">iPod Classic</span>
+              <span class="subcap">원형 런처</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title">알림창 · 잠금화면 미리보기</h2>
+          <div class="notif-preview">
+            <div class="notif-head">
+              <span class="notif-small-badge">
+                <img id="prevNotifSmall" src="/api/default-icon" alt="작은 아이콘" />
+              </span>
+              <span id="prevNotifAppName">iPod Classic</span>
+              <span>· 재생 중</span>
+            </div>
+            <div class="notif-body">
+              <div class="notif-text">
+                <div class="notif-title">재생 중인 트랙 제목</div>
+                <div class="notif-artist">아티스트 · 백그라운드 재생</div>
+              </div>
+              <img id="prevNotifLarge" class="notif-large" src="/api/default-icon" alt="큰 알림 아이콘" />
+            </div>
+            <div class="notif-controls">
+              <span>⏮ 이전</span>
+              <span>❚❚ 일시정지</span>
+              <span>⏭ 다음</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="status-line">
+            <span id="statusPhase">빌드 대기 중</span>
+            <span id="statusPct">0%</span>
+          </div>
+          <div class="progress-bar-wrap">
+            <div id="progressBar" class="progress-bar"></div>
+          </div>
+          <div id="logBox" class="log-box">설정을 입력하고 [APK 만들기]를 누르면 여기에 진행 상황이 표시됩니다.</div>
+
+          <div id="resultBanner" class="result-banner">
+            <div id="resultText"></div>
+            <div id="resultActions" class="result-actions" style="display:none;">
+              <button id="btnOpenFolder" type="button" class="btn">폴더에서 보기</button>
+              <a id="btnDownload" class="btn" href="/api/download-last" style="text-decoration:none;">APK 다운로드</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const DEFAULT_ID = 'com.dailyplantlabs.ipodclassic';
+    const el = (id) => document.getElementById(id);
+
+    let appIconFile = null;
+    let notifIconFile = null;
+    let appIconUrl = '/api/default-icon';
+    let notifIconUrl = '/api/default-icon';
+    let pollTimer = null;
+
+    function syncPreviews() {
+      const name = el('appName').value.trim() || 'iPod Classic';
+      const idVal = el('appId').value.trim();
+
+      el('prevSquareName').textContent = name;
+      el('prevRoundName').textContent = name;
+      el('prevNotifAppName').textContent = name;
+
+      el('prevSquareImg').src = appIconUrl;
+      el('prevRoundImg').src = appIconUrl;
+      el('appIconThumb').src = appIconUrl;
+
+      const effectiveNotif = notifIconFile ? notifIconUrl : appIconUrl;
+      el('notifIconThumb').src = effectiveNotif;
+      el('prevNotifLarge').src = effectiveNotif;
+      el('prevNotifSmall').src = effectiveNotif;
+
+      const badge = el('multiBadge');
+      if (idVal && idVal !== DEFAULT_ID) {
+        badge.textContent = '다중 설치 독립 앱';
+        badge.className = 'badge';
+      } else {
+        badge.textContent = '기본 앱 덮어쓰기';
+        badge.className = 'badge default';
+      }
+    }
+
+    function wireDropzone(zoneId, inputId, labelId, clearId, isApp) {
+      const zone = el(zoneId);
+      const input = el(inputId);
+      const label = el(labelId);
+      const clearBtn = el(clearId);
+
+      const applyFile = (file) => {
+        if (!file || !file.type.startsWith('image/')) return;
+        const objUrl = URL.createObjectURL(file);
+        if (isApp) {
+          if (appIconUrl.startsWith('blob:')) URL.revokeObjectURL(appIconUrl);
+          appIconFile = file;
+          appIconUrl = objUrl;
+        } else {
+          if (notifIconUrl.startsWith('blob:')) URL.revokeObjectURL(notifIconUrl);
+          notifIconFile = file;
+          notifIconUrl = objUrl;
+        }
+        label.textContent = file.name;
+        clearBtn.classList.add('show');
+        syncPreviews();
+      };
+
+      zone.addEventListener('click', (e) => {
+        if (e.target === clearBtn) return;
+        input.click();
+      });
+      input.addEventListener('change', () => {
+        if (input.files && input.files[0]) applyFile(input.files[0]);
+      });
+      zone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        zone.classList.add('dragover');
+      });
+      zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+      zone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        zone.classList.remove('dragover');
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) applyFile(e.dataTransfer.files[0]);
+      });
+      clearBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        input.value = '';
+        if (isApp) {
+          if (appIconUrl.startsWith('blob:')) URL.revokeObjectURL(appIconUrl);
+          appIconFile = null;
+          appIconUrl = '/api/default-icon';
+          label.textContent = '기본 iPod 아이콘 사용';
+        } else {
+          if (notifIconUrl.startsWith('blob:')) URL.revokeObjectURL(notifIconUrl);
+          notifIconFile = null;
+          notifIconUrl = '/api/default-icon';
+          label.textContent = '비워두면 앱 아이콘 공유';
+        }
+        clearBtn.classList.remove('show');
+        syncPreviews();
+      });
+    }
+
+    wireDropzone('appIconZone', 'appIconInput', 'appIconLabel', 'clearAppIcon', true);
+    wireDropzone('notifIconZone', 'notifIconInput', 'notifIconLabel', 'clearNotifIcon', false);
+
+    el('appName').addEventListener('input', syncPreviews);
+    el('appId').addEventListener('input', syncPreviews);
+
+    el('btnGenId').addEventListener('click', () => {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const suffix = `${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+      el('appId').value = `com.dailyplantlabs.app_${suffix}`;
+      syncPreviews();
+    });
+
+    document.querySelectorAll('.preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const url = btn.dataset.url || '';
+        const name = btn.dataset.name || '';
+        el('startUrl').value = url;
+        if (name) {
+          el('appName').value = name;
+        }
+        if (!url) {
+          el('startUrl').focus();
+        }
+        syncPreviews();
+      });
+    });
+
+    async function loadInfo() {
+      try {
+        const r = await fetch('/api/info');
+        const info = await r.json();
+        if (info.defaultOutputDir && !el('outputDir').value) {
+          el('outputDir').value = info.defaultOutputDir;
+        }
+        const chip = el('envChip');
+        if (info.javaFound && info.sdkFound && info.gradleFound) {
+          chip.textContent = 'JDK · SDK · Gradle 준비됨';
+          chip.className = 'env-chip';
+        } else {
+          const miss = [];
+          if (!info.javaFound) miss.push('JDK');
+          if (!info.sdkFound) miss.push('SDK');
+          if (!info.gradleFound) miss.push('Gradle');
+          chip.textContent = `누락: ${miss.join(', ')}`;
+          chip.className = 'env-chip warn';
+        }
+      } catch {
+        el('envChip').textContent = '서버 연결 오류';
+        el('envChip').className = 'env-chip warn';
+      }
+    }
+
+    function renderStatus(s) {
+      el('statusPhase').textContent = s.phase || '빌드 대기 중';
+      el('statusPct').textContent = `${s.progress || 0}%`;
+      el('progressBar').style.width = `${s.progress || 0}%`;
+      if (s.logs && s.logs.length > 0) {
+        const lb = el('logBox');
+        lb.textContent = s.logs.join('\n');
+        lb.scrollTop = lb.scrollHeight;
+      }
+
+      const banner = el('resultBanner');
+      const rText = el('resultText');
+      const rAct = el('resultActions');
+      if (s.running) {
+        el('btnBuild').disabled = true;
+        banner.className = 'result-banner';
+        rAct.style.display = 'none';
+      } else {
+        el('btnBuild').disabled = false;
+        if (s.error) {
+          banner.className = 'result-banner err show';
+          rText.textContent = `빌드 실패: ${s.error}`;
+          rAct.style.display = 'none';
+        } else if (s.outputPath) {
+          const mb = ((s.outputSizeBytes || 0) / (1024 * 1024)).toFixed(2);
+          banner.className = 'result-banner show';
+          rText.textContent = `생성 완료 (${mb} MB): ${s.outputPath}`;
+          rAct.style.display = 'flex';
+        }
+      }
+    }
+
+    async function pollStatus() {
+      try {
+        const r = await fetch('/api/build-status');
+        const s = await r.json();
+        renderStatus(s);
+        if (!s.running && pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      } catch {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+    }
+
+    el('buildForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData();
+      fd.append('appName', el('appName').value.trim());
+      fd.append('appId', el('appId').value.trim());
+      fd.append('startUrl', el('startUrl').value.trim());
+      fd.append('allowBridge', el('allowBridge').checked ? 'true' : 'false');
+      fd.append('outputDir', el('outputDir').value.trim());
+      if (appIconFile) fd.append('appIcon', appIconFile);
+      if (notifIconFile) fd.append('notifIcon', notifIconFile);
+
+      el('btnBuild').disabled = true;
+      el('resultBanner').className = 'result-banner';
+      el('logBox').textContent = '빌드 요청을 전송하는 중...';
+      el('progressBar').style.width = '5%';
+
+      try {
+        const r = await fetch('/api/build', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (!r.ok) {
+          throw new Error(data.error || '빌드 요청에 실패했습니다.');
+        }
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(pollStatus, 700);
+        pollStatus();
+      } catch (err) {
+        el('btnBuild').disabled = false;
+        el('resultBanner').className = 'result-banner err show';
+        el('resultText').textContent = err.message;
+        el('resultActions').style.display = 'none';
+      }
+    });
+
+    el('btnOpenFolder').addEventListener('click', () => {
+      fetch('/api/open-folder', { method: 'POST' }).catch(() => {});
+    });
+
+    el('btnShutdown').addEventListener('click', async () => {
+      await fetch('/api/shutdown', { method: 'POST' }).catch(() => {});
+      el('statusPhase').textContent = '빌더 종료됨';
+      window.close();
+    });
+
+    syncPreviews();
+    loadInfo();
+  </script>
+</body>
+</html>
