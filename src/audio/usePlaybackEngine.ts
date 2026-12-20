@@ -565,6 +565,16 @@ export function usePlaybackEngine({
                 const PS = window.YT?.PlayerState;
                 if (!PS) return;
                 if (event.data === PS.PLAYING) {
+                  // Guard against delayed PLAYING events arriving right after an explicit user pause
+                  if (userPausedRef.current) {
+                    try {
+                      ytPlayerRef.current?.pauseVideo();
+                    } catch {
+                      // ignore
+                    }
+                    setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
+                    return;
+                  }
                   clearResumeWatchdog();
                   applyVolume(settingsRef.current.volume);
                   setState((prev) => ({
@@ -594,6 +604,7 @@ export function usePlaybackEngine({
                   }
                   setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
                 } else if (event.data === PS.BUFFERING) {
+                  if (userPausedRef.current) return;
                   setState((prev) => ({ ...prev, isBuffering: true }));
                 } else if (event.data === PS.ENDED) {
                   if (settingsRef.current.repeat === 'one') {
@@ -637,7 +648,7 @@ export function usePlaybackEngine({
   // Poll YouTube IFrame time while active (handles 24/7 live streams & clears stuck buffering)
   useEffect(() => {
     const timer = window.setInterval(() => {
-      if (stateRef.current.activeEngine !== 'youtube-iframe') return;
+      if (stateRef.current.activeEngine !== 'youtube-iframe' || userPausedRef.current) return;
       const p = ytPlayerRef.current;
       if (!p || !ytReadyRef.current || !stateRef.current.isPlaying) return;
       try {
@@ -854,8 +865,9 @@ export function usePlaybackEngine({
     if (s.activeEngine === 'youtube-iframe' && ytPlayerRef.current && ytReadyRef.current) {
       const p = ytPlayerRef.current;
       const pState = p.getPlayerState?.();
-      const actuallyPlaying = typeof pState === 'number' ? pState === 1 : s.isPlaying;
-      if (actuallyPlaying) {
+      const explicitlyStopped = pState === 2 || pState === 0 || pState === 5;
+      const shouldPause = pState === 1 || pState === 3 || (s.isPlaying && !explicitlyStopped);
+      if (shouldPause) {
         userPausedRef.current = true;
         clearResumeWatchdog();
         try {
