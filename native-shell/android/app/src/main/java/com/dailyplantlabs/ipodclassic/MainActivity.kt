@@ -33,6 +33,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -40,6 +41,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -55,10 +57,12 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -108,7 +112,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var rootLayout: FrameLayout
     private lateinit var webView: BackgroundWebView
+    @Volatile
+    private var activityDestroyed = false
+    private var appliedPlaybackKey = ""
+    private val playbackApplyRunnable = Runnable { applyPlaybackState() }
+    private var lastRendererRecoveryAt = 0L
     private lateinit var audioManager: AudioManager
     private lateinit var vibrator: Vibrator
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -186,6 +196,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogger.install(this)
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.contains(KEY_ALLOWED_HOSTS)) {
             prefs.edit().putStringSet(KEY_ALLOWED_HOSTS, defaultAllowedHosts()).apply()
@@ -210,7 +221,66 @@ class MainActivity : AppCompatActivity() {
             getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         }
 
-        webView = BackgroundWebView(this).apply {
+        rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#d4d7dc"))
+        }
+        webView = createWebView(initialUrl)
+        rootLayout.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootLayout)
+
+        // Show what went wrong last time instead of silently closing again
+        CrashLogger.consume(this)?.let { log ->
+            mainHandler.postDelayed({ showCrashReportDialog(log) }, 600)
+        }
+
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ContextCompat.registerReceiver(
+            this,
+            mediaActionReceiver,
+            IntentFilter(MediaPlaybackService.broadcastAction(this)),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        mediaReceiverRegistered = true
+        contentResolver.registerContentObserver(
+            Settings.System.CONTENT_URI,
+            true,
+            volumeObserver
+        )
+
+        // Request notification permission once on Android 13+ so lock-screen controls appear
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    100
+                )
+            }
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun createWebView(startUrl: String): BackgroundWebView {
+        return BackgroundWebView(this).apply {
             setBackgroundColor(Color.parseColor("#d4d7dc"))
             overScrollMode = WebView.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
@@ -218,6 +288,7 @@ class MainActivity : AppCompatActivity() {
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
+                @Suppress("DEPRECATION")
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -260,49 +331,124 @@ class MainActivity : AppCompatActivity() {
                         true
                     }
                 }
-            }
-            loadUrl(initialUrl)
-        }
 
-        setContentView(webView)
-
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        ContextCompat.registerReceiver(
-            this,
-            mediaActionReceiver,
-            IntentFilter(MediaPlaybackService.broadcastAction(this)),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        mediaReceiverRegistered = true
-        contentResolver.registerContentObserver(
-            Settings.System.CONTENT_URI,
-            true,
-            volumeObserver
-        )
-
-        // Request notification permission once on Android 13+ so lock-screen controls appear
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    100
-                )
-            }
-        }
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                // Without this override, a crashed/killed WebView renderer (e.g. media decoder
+                // crash or low-memory kill while streaming) terminates the WHOLE app process.
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    val crashed = detail?.didCrash() ?: false
+                    CrashLogger.write(
+                        this@MainActivity,
+                        "WebView renderer gone (didCrash=$crashed, priority=${detail?.rendererPriorityAtExit()}) url=$currentMainUrl"
+                    )
+                    if (view === webView) {
+                        mainHandler.post { recoverFromRendererCrash() }
+                    }
+                    return true
                 }
             }
-        })
+            loadUrl(startUrl)
+        }
+    }
+
+    private fun recoverFromRendererCrash() {
+        if (activityDestroyed) return
+        val now = System.currentTimeMillis()
+        val tooFrequent = now - lastRendererRecoveryAt < 5_000
+        lastRendererRecoveryAt = now
+        val old = webView
+        try {
+            rootLayout.removeView(old)
+        } catch (_: Exception) {
+        }
+        try {
+            old.keepAliveInBackground = false
+            old.removeJavascriptInterface("IPodAndroidBridge")
+            old.destroy()
+        } catch (_: Exception) {
+        }
+        appliedPlaybackKey = ""
+        webView = createWebView(currentMainUrl)
+        rootLayout.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        Toast.makeText(
+            this,
+            if (tooFrequent) "재생 엔진이 반복 종료되어 다시 시작했습니다" else "재생 엔진을 다시 시작했습니다",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun showCrashReportDialog(log: String) {
+        if (activityDestroyed || isFinishing) return
+        val tv = TextView(this).apply {
+            text = log.take(6000)
+            textSize = 11f
+            setTextIsSelectable(true)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+        }
+        val scroll = ScrollView(this).apply { addView(tv) }
+        AlertDialog.Builder(this)
+            .setTitle("이전 실행에서 앱이 비정상 종료되었습니다")
+            .setView(scroll)
+            .setPositiveButton("로그 복사") { _, _ ->
+                try {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("crash", log))
+                    Toast.makeText(this, "오류 로그가 복사되었습니다", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {
+                }
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
+    private fun safeEvalJs(js: String) {
+        if (activityDestroyed) return
+        mainHandler.post {
+            if (activityDestroyed) return@post
+            try {
+                webView.evaluateJavascript(js, null)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun isUiInForeground(): Boolean {
+        return lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }
+
+    private fun applyPlaybackState() {
+        if (activityDestroyed) return
+        val hasTrack = lastPlaybackTitle.isNotBlank()
+        webView.keepAliveInBackground = lastPlaybackPlaying || hasTrack
+        val key = "$lastPlaybackPlaying|$lastPlaybackTitle|$lastPlaybackArtist|$lastPlaybackAlbum"
+        if (key == appliedPlaybackKey && MediaPlaybackService.isRunning == hasTrack) return
+        appliedPlaybackKey = key
+        try {
+            if (hasTrack) {
+                if (lastPlaybackPlaying) requestAudioFocus()
+                MediaPlaybackService.update(
+                    this,
+                    appInForeground = isUiInForeground(),
+                    isPlaying = lastPlaybackPlaying,
+                    title = lastPlaybackTitle,
+                    artist = lastPlaybackArtist,
+                    album = lastPlaybackAlbum
+                )
+            } else {
+                abandonAudioFocus()
+                MediaPlaybackService.stop(this)
+            }
+        } catch (e: Exception) {
+            CrashLogger.write(this, "applyPlaybackState failed: ${android.util.Log.getStackTraceString(e)}")
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -332,6 +478,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        activityDestroyed = true
+        mainHandler.removeCallbacks(playbackApplyRunnable)
         switcherDialog?.dismiss()
         abandonAudioFocus()
         MediaPlaybackService.stop(this)
@@ -394,14 +542,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshActiveNotification() {
-        if (lastPlaybackPlaying || lastPlaybackTitle.isNotBlank()) {
-            MediaPlaybackService.update(
-                this,
-                isPlaying = lastPlaybackPlaying,
-                title = lastPlaybackTitle,
-                artist = lastPlaybackArtist,
-                album = lastPlaybackAlbum
-            )
+        if (lastPlaybackTitle.isNotBlank()) {
+            appliedPlaybackKey = ""
+            applyPlaybackState()
         }
     }
 
@@ -419,13 +562,19 @@ class MainActivity : AppCompatActivity() {
                     .setWillPauseWhenDucked(false)
                     .build()
             }
-            audioFocusRequest?.let { audioManager.requestAudioFocus(it) }
+            try {
+                audioFocusRequest?.let { audioManager.requestAudioFocus(it) }
+            } catch (_: Exception) {
+            }
         }
     }
 
     private fun abandonAudioFocus() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            try {
+                audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -436,7 +585,7 @@ class MainActivity : AppCompatActivity() {
             else -> return
         }
         val js = "window.__IPOD_NATIVE_EVENT__?.({type:'mediaAction',action:'$safe'});"
-        mainHandler.post { webView.evaluateJavascript(js, null) }
+        safeEvalJs(js)
     }
 
     private fun extractHost(url: String?): String? {
@@ -816,8 +965,8 @@ class MainActivity : AppCompatActivity() {
         val level = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
         if (kotlin.math.abs(level - lastVolumeSent) < 0.01f) return
         lastVolumeSent = level
-        val js = String.format("window.__IPOD_NATIVE_EVENT__?.({type:'volume',level:%.3f});", level)
-        mainHandler.post { webView.evaluateJavascript(js, null) }
+        val js = String.format(Locale.US, "window.__IPOD_NATIVE_EVENT__?.({type:'volume',level:%.3f});", level)
+        safeEvalJs(js)
     }
 
     private fun pushBatteryEvent(intentArg: Intent?) {
@@ -831,11 +980,12 @@ class MainActivity : AppCompatActivity() {
             status == BatteryManager.BATTERY_STATUS_FULL
         val pct = if (lvl >= 0) (lvl.toFloat() / scale.toFloat()).coerceIn(0f, 1f) else 0.85f
         val js = String.format(
+            Locale.US,
             "window.__IPOD_NATIVE_EVENT__?.({type:'battery',level:%.3f,charging:%s});",
             pct,
             if (charging) "true" else "false"
         )
-        mainHandler.post { webView.evaluateJavascript(js, null) }
+        safeEvalJs(js)
     }
 
     inner class AndroidBridge {
@@ -846,9 +996,16 @@ class MainActivity : AppCompatActivity() {
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val targetIdx = (clamped * max).roundToInt().coerceIn(0, max)
             lastVolumeSent = clamped
-            suppressNextVolumeEcho = true
             mainHandler.post {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, 0)
+                try {
+                    val currentIdx = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    if (currentIdx != targetIdx) {
+                        suppressNextVolumeEcho = true
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetIdx, 0)
+                    }
+                } catch (_: Exception) {
+                    // e.g. SecurityException under Do Not Disturb on some devices
+                }
             }
         }
 
@@ -867,12 +1024,15 @@ class MainActivity : AppCompatActivity() {
                 else -> 14L
             }
             mainHandler.post {
-                if (kind == "confirm") {
-                    val timings = longArrayOf(0, 22, 32, 36)
-                    val amps = intArrayOf(0, amplitude, 0, amplitude)
-                    vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
-                } else {
-                    vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+                try {
+                    if (kind == "confirm") {
+                        val timings = longArrayOf(0, 22, 32, 36)
+                        val amps = intArrayOf(0, amplitude, 0, amplitude)
+                        vibrator.vibrate(VibrationEffect.createWaveform(timings, amps, -1))
+                    } else {
+                        vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+                    }
+                } catch (_: Exception) {
                 }
             }
         }
@@ -908,34 +1068,15 @@ class MainActivity : AppCompatActivity() {
         fun setPlaybackState(isPlaying: Boolean, title: String, artist: String, album: String) {
             if (!isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
+                if (activityDestroyed) return@post
                 lastPlaybackPlaying = isPlaying
                 lastPlaybackTitle = title
                 lastPlaybackArtist = artist
                 lastPlaybackAlbum = album
-
-                val hasTrack = title.isNotBlank()
-                webView.keepAliveInBackground = isPlaying || hasTrack
-                if (isPlaying) {
-                    requestAudioFocus()
-                    MediaPlaybackService.update(
-                        this@MainActivity,
-                        isPlaying = true,
-                        title = title,
-                        artist = artist,
-                        album = album
-                    )
-                } else if (hasTrack) {
-                    MediaPlaybackService.update(
-                        this@MainActivity,
-                        isPlaying = false,
-                        title = title,
-                        artist = artist,
-                        album = album
-                    )
-                } else {
-                    abandonAudioFocus()
-                    MediaPlaybackService.stop(this@MainActivity)
-                }
+                webView.keepAliveInBackground = isPlaying || title.isNotBlank()
+                // Coalesce rapid play/pause/track-change bursts into one service update
+                mainHandler.removeCallbacks(playbackApplyRunnable)
+                mainHandler.postDelayed(playbackApplyRunnable, 180)
             }
         }
     }

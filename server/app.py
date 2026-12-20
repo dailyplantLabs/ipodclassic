@@ -127,7 +127,8 @@ def _normalize_yt_entry(entry: dict[str, Any], album_name: str = "YouTube Music"
         m = re.search(r"(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})", url)
         if m:
             video_id = m.group(1)
-    if not video_id or len(video_id) < 6:
+    if not video_id or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        # Skip channels (UC...), playlists (PL...) and other non-video search entries
         return None
     title = (entry.get("title") or "Untitled Track").strip()
     if title in ("[Deleted video]", "[Private video]"):

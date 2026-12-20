@@ -168,6 +168,7 @@ export function usePlaybackEngine({
   }, [clearResumeWatchdog]);
 
   const playNextRef = useRef<() => void>(() => {});
+  const lastSystemVolumeRef = useRef<number>(-1);
 
   // Perceptual volume curve + smooth GainNode ramp (and real OS main volume inside native shell!)
   const applyVolume = useCallback((vol: number) => {
@@ -175,8 +176,12 @@ export function usePlaybackEngine({
     const isMuted = v <= 0.001;
 
     if (nativeBridge.isNative()) {
-      // Delegate master volume directly to iOS MPVolumeView / Android AudioManager
-      nativeBridge.setSystemVolume(v);
+      // Delegate master volume to iOS MPVolumeView / Android AudioManager only when it actually
+      // changes (avoids re-forcing the OS volume on every track start and native echo loops)
+      if (Math.abs(v - lastSystemVolumeRef.current) > 0.005) {
+        lastSystemVolumeRef.current = v;
+        nativeBridge.setSystemVolume(v);
+      }
       if (eqFiltersRef.current && audioCtxRef.current) {
         if (audioCtxRef.current.state === 'suspended') {
           audioCtxRef.current.resume().catch(() => {});
@@ -687,6 +692,22 @@ export function usePlaybackEngine({
   const playYouTubeId = useCallback(
     (videoId: string, token: number, bridgeLabel: string | null = null) => {
       if (token !== activePlayTokenRef.current) return;
+      // Guard: channel/playlist IDs are not playable videos — skip instead of breaking the player
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId || '')) {
+        setState((prev) => ({
+          ...prev,
+          isPlaying: false,
+          isBuffering: false,
+          error:
+            settingsRef.current.language === 'ko'
+              ? '재생할 수 없는 항목(채널/재생목록)이라 다음 곡으로 넘어갑니다.'
+              : 'Not a playable video (channel/playlist). Skipping to next track.',
+        }));
+        window.setTimeout(() => {
+          if (token === activePlayTokenRef.current) playNextRef.current();
+        }, 900);
+        return;
+      }
       if (corsAudioRef.current) corsAudioRef.current.pause();
       if (plainAudioRef.current) plainAudioRef.current.pause();
       activeAudioElRef.current = null;

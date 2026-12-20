@@ -13,8 +13,10 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 
 class MediaPlaybackService : Service() {
@@ -35,10 +37,25 @@ class MediaPlaybackService : Service() {
         const val EXTRA_ALBUM = "album"
         const val EXTRA_MEDIA_ACTION = "media_action"
 
+        /** True between onCreate and onDestroy of the service instance. */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        /** True after startForegroundService() was requested but before onStartCommand processed it. */
+        @Volatile
+        private var pendingForegroundStart: Boolean = false
+
         fun broadcastAction(context: Context): String = "${context.packageName}.MEDIA_ACTION"
 
+        /**
+         * Starts or updates the media notification.
+         * startForegroundService() is ONLY used while the app UI is in the foreground, which avoids
+         * ForegroundServiceStartNotAllowedException / "did not call startForeground" crashes.
+         */
         fun update(
             context: Context,
+            appInForeground: Boolean,
             isPlaying: Boolean,
             title: String,
             artist: String,
@@ -52,80 +69,152 @@ class MediaPlaybackService : Service() {
                 putExtra(EXTRA_ALBUM, album)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(intent)
-                } else {
+                if (isRunning || pendingForegroundStart) {
+                    // Service already alive (or starting): a plain startService just delivers the update.
                     context.startService(intent)
+                } else if (appInForeground) {
+                    pendingForegroundStart = true
+                    ContextCompat.startForegroundService(context, intent)
                 }
-            } catch (_: Exception) {
-                // Ignore background service start restrictions if app is already closing
+                // else: app is in background and service is not running -> skip safely.
+            } catch (e: Exception) {
+                pendingForegroundStart = false
+                Log.w("MediaPlaybackService", "update() skipped: ${e.message}")
             }
         }
 
         fun stop(context: Context) {
+            if (!isRunning && !pendingForegroundStart) return
             try {
-                context.stopService(Intent(context, MediaPlaybackService::class.java))
+                // Deliver STOP through onStartCommand so any queued foreground start is satisfied first.
+                val intent = Intent(context, MediaPlaybackService::class.java).apply {
+                    action = "${context.packageName}.$ACTION_STOP"
+                }
+                context.startService(intent)
             } catch (_: Exception) {
+                try {
+                    if (!pendingForegroundStart) {
+                        context.stopService(Intent(context, MediaPlaybackService::class.java))
+                    }
+                } catch (_: Exception) {
+                }
             }
         }
     }
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var inForeground = false
 
     override fun onCreate() {
         super.onCreate()
-        ensureNotificationChannel()
+        CrashLogger.install(this)
+        isRunning = true
+        try {
+            ensureNotificationChannel()
+        } catch (_: Exception) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val stopAction = "${packageName}.$ACTION_STOP"
-        when (intent?.action) {
-            stopAction -> {
-                releaseWakeLock()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            else -> {
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val appDisplayName = prefs.getString(KEY_NOTIF_NAME, null)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: BuildConfig.DEFAULT_APP_NAME
-
-                val isPlaying = intent?.getBooleanExtra(EXTRA_IS_PLAYING, false) ?: false
-                val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { appDisplayName }
-                val artist = intent?.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { appDisplayName }
-                val album = intent?.getStringExtra(EXTRA_ALBUM).orEmpty()
-
-                if (isPlaying) {
-                    acquireWakeLock()
-                } else {
-                    releaseWakeLock()
-                }
-
-                val notification = buildNotification(isPlaying, title, artist, album, appDisplayName)
-                val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                } else {
-                    0
-                }
-                try {
-                    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
-                } catch (_: Exception) {
-                    stopSelf()
-                }
-                return START_STICKY
-            }
+        pendingForegroundStart = false
+        if (intent == null) {
+            // Sticky restart without UI: never resurrect a background foreground service.
+            shutdown()
+            return START_NOT_STICKY
         }
+
+        val stopAction = "${packageName}.$ACTION_STOP"
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appDisplayName = prefs.getString(KEY_NOTIF_NAME, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: BuildConfig.DEFAULT_APP_NAME
+
+        if (intent.action == stopAction) {
+            // Satisfy any outstanding startForegroundService contract before stopping.
+            if (!inForeground) {
+                ensureForeground(buildFallbackNotification(appDisplayName))
+            }
+            shutdown()
+            return START_NOT_STICKY
+        }
+
+        val isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, false)
+        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { appDisplayName }
+        val artist = intent.getStringExtra(EXTRA_ARTIST).orEmpty().ifBlank { appDisplayName }
+        val album = intent.getStringExtra(EXTRA_ALBUM).orEmpty()
+
+        val notification = try {
+            buildNotification(isPlaying, title, artist, album, appDisplayName)
+        } catch (e: Exception) {
+            CrashLogger.write(this, "buildNotification failed: ${Log.getStackTraceString(e)}")
+            buildFallbackNotification(appDisplayName)
+        }
+
+        if (!ensureForeground(notification)) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+
+        try {
+            if (isPlaying) acquireWakeLock() else releaseWakeLock()
+        } catch (_: Exception) {
+        }
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         releaseWakeLock()
+        isRunning = false
+        pendingForegroundStart = false
+        inForeground = false
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureForeground(notification: Notification): Boolean {
+        if (inForeground) {
+            try {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(NOTIFICATION_ID, notification)
+            } catch (_: Exception) {
+            }
+            return true
+        }
+        val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else {
+            0
+        }
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgType)
+            inForeground = true
+            true
+        } catch (e: Exception) {
+            CrashLogger.write(this, "startForeground(mediaPlayback) failed: ${Log.getStackTraceString(e)}")
+            try {
+                startForeground(NOTIFICATION_ID, notification)
+                inForeground = true
+                true
+            } catch (e2: Exception) {
+                CrashLogger.write(this, "startForeground fallback failed: ${Log.getStackTraceString(e2)}")
+                false
+            }
+        }
+    }
+
+    private fun shutdown() {
+        releaseWakeLock()
+        try {
+            if (inForeground) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+        } catch (_: Exception) {
+        }
+        inForeground = false
+        stopSelf()
+    }
 
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -166,9 +255,33 @@ class MediaPlaybackService : Service() {
             } else {
                 BitmapFactory.decodeResource(resources, R.drawable.ic_notif_large)
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun contentPendingIntent(): PendingIntent {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun buildFallbackNotification(appDisplayName: String): Notification {
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notif_music)
+            .setContentTitle(appDisplayName)
+            .setContentText("재생 준비 중")
+            .setContentIntent(contentPendingIntent())
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
     }
 
     private fun buildNotification(
@@ -180,16 +293,6 @@ class MediaPlaybackService : Service() {
     ): Notification {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val iconPreset = prefs.getString(KEY_NOTIF_ICON_PRESET, "custom")
-
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPending = PendingIntent.getActivity(
-            this,
-            0,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
 
         fun actionPending(code: Int, mediaAction: String): PendingIntent {
             val broadcast = Intent(broadcastAction(this)).apply {
@@ -216,10 +319,10 @@ class MediaPlaybackService : Service() {
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(resolveSmallIcon(iconPreset))
-            .setContentTitle(title)
-            .setContentText(artist)
-            .setSubText(subText)
-            .setContentIntent(contentPending)
+            .setContentTitle(title.take(120))
+            .setContentText(artist.take(120))
+            .setSubText(subText.take(120))
+            .setContentIntent(contentPendingIntent())
             .setOngoing(isPlaying)
             .setOnlyAlertOnce(true)
             .setSilent(true)
