@@ -31,6 +31,14 @@ final class NativeBridgeController: UIViewController, WKScriptMessageHandler, WK
         useDarkStatusBar ? .darkContent : .lightContent
     }
 
+    override var prefersStatusBarHidden: Bool {
+        true
+    }
+
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+        .fade
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(hex: "#d4d7dc")

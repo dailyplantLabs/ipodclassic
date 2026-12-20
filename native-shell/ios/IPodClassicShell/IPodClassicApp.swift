@@ -17,6 +17,7 @@ struct IPodClassicApp: App {
         WindowGroup {
             IPodWebViewContainer()
                 .ignoresSafeArea()
+                .statusBarHidden(true)
         }
     }
 }
