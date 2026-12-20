@@ -1,4 +1,5 @@
 import type { HapticLevel } from '../types/music';
+import { nativeBridge } from '../services/nativeBridge';
 
 export type HapticKind = 'tick' | 'tap' | 'confirm';
 
@@ -64,6 +65,8 @@ export function triggerHaptic(level: HapticLevel, kind: HapticKind = 'tick'): vo
   }
 
   try {
+    // Prefer real native Taptic Engine / VibrationEffect when running inside the shell app
+    if (nativeBridge.triggerHaptic(level, kind)) return;
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       const ok = navigator.vibrate(VIBRATE_PATTERNS[level][kind]);
       if (ok) return;

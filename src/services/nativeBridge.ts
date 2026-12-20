@@ -1,0 +1,148 @@
+import type { HapticLevel } from '../types/music';
+import type { HapticKind } from '../audio/haptics';
+
+export type NativePlatform = 'ios' | 'android' | 'web';
+
+export type NativeEvent =
+  | { type: 'volume'; level: number }
+  | { type: 'battery'; level: number; charging: boolean };
+
+interface AndroidBridge {
+  setSystemVolume: (level: number) => void;
+  triggerHaptic: (level: string, kind: string) => void;
+  setThemeColor: (hex: string, isLight: boolean) => void;
+  requestSync: () => void;
+}
+
+declare global {
+  interface Window {
+    webkit?: {
+      messageHandlers?: {
+        ipodNative?: {
+          postMessage: (message: Record<string, unknown>) => void;
+        };
+      };
+    };
+    IPodAndroidBridge?: AndroidBridge;
+    __IPOD_NATIVE_EVENT__?: (event: NativeEvent) => void;
+  }
+}
+
+type Listener = (event: NativeEvent) => void;
+const listeners = new Set<Listener>();
+
+function ensureGlobalReceiver() {
+  if (typeof window === 'undefined') return;
+  if (!window.__IPOD_NATIVE_EVENT__) {
+    window.__IPOD_NATIVE_EVENT__ = (event: NativeEvent) => {
+      if (!event || typeof event !== 'object') return;
+      listeners.forEach((fn) => {
+        try {
+          fn(event);
+        } catch {
+          // ignore listener errors
+        }
+      });
+    };
+  }
+}
+
+ensureGlobalReceiver();
+
+function getPlatform(): NativePlatform {
+  if (typeof window === 'undefined') return 'web';
+  if (window.webkit?.messageHandlers?.ipodNative) return 'ios';
+  if (window.IPodAndroidBridge) return 'android';
+  return 'web';
+}
+
+export const nativeBridge = {
+  getPlatform,
+
+  isNative(): boolean {
+    return getPlatform() !== 'web';
+  },
+
+  setSystemVolume(level: number): boolean {
+    const clamped = Math.max(0, Math.min(1, level));
+    const plat = getPlatform();
+    try {
+      if (plat === 'ios') {
+        window.webkit!.messageHandlers!.ipodNative!.postMessage({
+          action: 'setSystemVolume',
+          level: clamped,
+        });
+        return true;
+      }
+      if (plat === 'android') {
+        window.IPodAndroidBridge!.setSystemVolume(clamped);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  },
+
+  triggerHaptic(level: HapticLevel, kind: HapticKind): boolean {
+    if (level === 'off') return false;
+    const plat = getPlatform();
+    try {
+      if (plat === 'ios') {
+        window.webkit!.messageHandlers!.ipodNative!.postMessage({
+          action: 'triggerHaptic',
+          level,
+          kind,
+        });
+        return true;
+      }
+      if (plat === 'android') {
+        window.IPodAndroidBridge!.triggerHaptic(level, kind);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  },
+
+  setThemeColor(hex: string, isLight: boolean): void {
+    const plat = getPlatform();
+    try {
+      if (plat === 'ios') {
+        window.webkit!.messageHandlers!.ipodNative!.postMessage({
+          action: 'setThemeColor',
+          hex,
+          isLight,
+        });
+      } else if (plat === 'android') {
+        window.IPodAndroidBridge!.setThemeColor(hex, isLight);
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  requestSync(): void {
+    const plat = getPlatform();
+    try {
+      if (plat === 'ios') {
+        window.webkit!.messageHandlers!.ipodNative!.postMessage({
+          action: 'requestSync',
+        });
+      } else if (plat === 'android') {
+        window.IPodAndroidBridge!.requestSync();
+      }
+    } catch {
+      // ignore
+    }
+  },
+
+  subscribe(listener: Listener): () => void {
+    ensureGlobalReceiver();
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  },
+};

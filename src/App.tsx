@@ -25,6 +25,7 @@ import {
 } from './i18n/strings';
 import { triggerHaptic } from './audio/haptics';
 import { useBatteryStatus } from './hooks/useBatteryStatus';
+import { nativeBridge } from './services/nativeBridge';
 import { usePlaybackEngine } from './audio/usePlaybackEngine';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
@@ -251,7 +252,25 @@ export function App() {
       meta.setAttribute('content', themeColorMap[settings.theme] || '#d4d7dc');
     }
     document.body.style.backgroundColor = tk.deskBg;
-  }, [settings.theme, tk.deskBg]);
+    nativeBridge.setThemeColor(themeColorMap[settings.theme] || '#d4d7dc', tk.isLight);
+  }, [settings.theme, tk.deskBg, tk.isLight]);
+
+  // Sync volume when physical side volume buttons are pressed inside the native shell
+  useEffect(() => {
+    const unsub = nativeBridge.subscribe((event) => {
+      if (event.type === 'volume') {
+        const clamped = Math.max(0, Math.min(1, Number(event.level.toFixed(2))));
+        setSettings((prev) => (Math.abs(prev.volume - clamped) < 0.01 ? prev : { ...prev, volume: clamped }));
+        setShowVolumeBar(true);
+        if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
+        volTimerRef.current = window.setTimeout(() => setShowVolumeBar(false), 1800);
+      }
+    });
+    if (nativeBridge.isNative()) {
+      nativeBridge.requestSync();
+    }
+    return unsub;
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(
@@ -1008,8 +1027,12 @@ export function App() {
         : settings.language === 'ko'
           ? '브라우저 제한'
           : 'Limited';
+      const plat = nativeBridge.getPlatform();
+      const shellLabel =
+        plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web / PWA';
       return [
         { id: 'model', label: 'Model', subValue: 'iPod Classic Web' },
+        { id: 'shell', label: 'Shell', subValue: shellLabel },
         { id: 'battery', label: 'Battery', subValue: batLabel },
         { id: 'capacity', label: 'Library', subValue: `${allTracks.length} ${strings.tracks}` },
         { id: 'backend', label: 'API Bridge', subValue: connection.backendOnline ? 'Online' : 'Offline' },

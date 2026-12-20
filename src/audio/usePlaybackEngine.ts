@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { EQPreset, IPodSettings, PlaybackState, Track } from '../types/music';
+import { nativeBridge } from '../services/nativeBridge';
 
 interface YTPlayer {
   loadVideoById: (id: string) => void;
@@ -136,11 +137,44 @@ export function usePlaybackEngine({
 
   const playNextRef = useRef<() => void>(() => {});
 
-  // Perceptual volume curve + smooth GainNode ramp (works on iOS Safari, Android, and Desktop!)
+  // Perceptual volume curve + smooth GainNode ramp (and real OS main volume inside native shell!)
   const applyVolume = useCallback((vol: number) => {
     const v = Math.max(0, Math.min(1, vol));
-    const gainVal = v <= 0.001 ? 0 : Math.pow(v, 1.5);
     const isMuted = v <= 0.001;
+
+    if (nativeBridge.isNative()) {
+      // Delegate master volume directly to iOS MPVolumeView / Android AudioManager
+      nativeBridge.setSystemVolume(v);
+      if (eqFiltersRef.current && audioCtxRef.current) {
+        if (audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+        eqFiltersRef.current.gain.gain.value = isMuted ? 0 : 1;
+      }
+      if (corsAudioRef.current) {
+        corsAudioRef.current.volume = 1;
+        corsAudioRef.current.muted = isMuted;
+      }
+      if (plainAudioRef.current) {
+        plainAudioRef.current.volume = 1;
+        plainAudioRef.current.muted = isMuted;
+      }
+      if (ytPlayerRef.current && ytReadyRef.current) {
+        try {
+          if (isMuted) {
+            ytPlayerRef.current.mute();
+          } else {
+            ytPlayerRef.current.unMute();
+            ytPlayerRef.current.setVolume(100);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+
+    const gainVal = isMuted ? 0 : Math.pow(v, 1.5);
 
     if (eqFiltersRef.current && audioCtxRef.current) {
       if (audioCtxRef.current.state === 'suspended') {

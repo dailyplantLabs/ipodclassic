@@ -1,0 +1,29 @@
+name: IPodClassicShell
+options:
+  bundleIdPrefix: com.dailyplantlabs
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    PRODUCT_NAME: iPod Classic
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+targets:
+  IPodClassicShell:
+    type: application
+    platform: iOS
+    sources:
+      - path: IPodClassicShell
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dailyplantlabs.ipodclassic
+        INFOPLIST_FILE: IPodClassicShell/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: "NO"
+        CODE_SIGN_STYLE: Automatic
+    frameworks:
+      - sdk: AVFoundation.framework
+      - sdk: MediaPlayer.framework
+      - sdk: WebKit.framework
