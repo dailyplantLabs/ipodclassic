@@ -71,6 +71,35 @@ function formatDuration(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+const TrackArtwork: React.FC<{
+  src: string;
+  alt: string;
+  iconSize: number;
+  isLight: boolean;
+}> = ({ src, alt, iconSize, isLight }) => {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div
+        className={`flex h-full w-full items-center justify-center ${
+          isLight ? 'bg-zinc-200 text-zinc-500' : 'bg-zinc-800 text-zinc-300'
+        }`}
+      >
+        <MusicNotes size={iconSize} weight="fill" />
+      </div>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className="h-full w-full object-cover"
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+};
+
 export const ServiceHub: React.FC<ServiceHubProps> = ({
   activeTab,
   onTabChange,
@@ -120,6 +149,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const spotifyInputRef = useRef<HTMLInputElement>(null);
 
   const tk = getThemeTokens(settings.theme);
+  const isKo = settings.language === 'ko';
 
   const handleImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,12 +162,19 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       setImportUrl('');
       setImportFeedback({
         type: 'ok',
-        text: `"${res.name}" (${res.count} ${strings.tracks}) 가져오기 완료`,
+        text: isKo
+          ? `"${res.name}" (${res.count} ${strings.tracks}) 가져오기 완료`
+          : `Imported "${res.name}" (${res.count} ${strings.tracks})`,
       });
     } catch (err) {
       setImportFeedback({
         type: 'err',
-        text: err instanceof Error ? err.message : '가져오기에 실패했습니다.',
+        text:
+          err instanceof Error
+            ? err.message
+            : isKo
+              ? '가져오기에 실패했습니다.'
+              : 'Import failed.',
       });
     } finally {
       setIsImporting(false);
@@ -150,7 +187,9 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       saveSpotifyClientId(spotifyClientId);
       await startSpotifyPkceLogin(spotifyClientId);
     } catch (err) {
-      setSpotifyMsg(err instanceof Error ? err.message : 'Spotify 연결 오류');
+      setSpotifyMsg(
+        err instanceof Error ? err.message : isKo ? 'Spotify 연결 오류' : 'Spotify connection error',
+      );
     }
   };
 
@@ -159,9 +198,9 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
     setSpotifyMsg(null);
     try {
       await onSyncSpotify();
-      setSpotifyMsg('플레이리스트 동기화 완료');
+      setSpotifyMsg(isKo ? '플레이리스트 동기화 완료' : 'Playlists synced');
     } catch (err) {
-      setSpotifyMsg(err instanceof Error ? err.message : '동기화 실패');
+      setSpotifyMsg(err instanceof Error ? err.message : isKo ? '동기화 실패' : 'Sync failed');
     } finally {
       setSpotifyBusy(false);
     }
@@ -172,7 +211,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
     label: string;
     color: string;
   }> = [
-    { id: 'youtube', label: 'YouTube Music', color: SERVICE_META.youtube.color },
+    { id: 'youtube', label: 'YouTube', color: SERVICE_META.youtube.color },
     { id: 'soundcloud', label: 'SoundCloud', color: SERVICE_META.soundcloud.color },
     { id: 'apple', label: 'Apple Music', color: SERVICE_META.apple.color },
     { id: 'radio', label: 'Live Radio', color: SERVICE_META.radio.color },
@@ -189,30 +228,46 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       status: connection.backendOnline
         ? strings.ready
         : youtubeApiKey
-          ? 'API 키 연결됨'
+          ? isKo
+            ? 'API 키 연결됨'
+            : 'API Key Set'
           : 'URL · IFrame',
       ok: true,
       note: connection.backendOnline
-        ? '검색 · URL 플레이리스트 · IFrame 재생 + 오디오 폴백'
-        : '개별 곡 URL 가져오기 & 기본 곡 전곡 재생 (API 키 입력 시 키워드 검색 지원)',
+        ? isKo
+          ? '검색 · URL 플레이리스트 · IFrame 재생 + 오디오 폴백'
+          : 'Search · URL playlists · IFrame playback + audio fallback'
+        : isKo
+          ? '개별 곡 URL 가져오기 & 기본 곡 전곡 재생 (API 키 입력 시 키워드 검색 지원)'
+          : 'Import single URLs & play starter tracks (add API key for keyword search)',
     },
     {
       service: 'spotify',
       status: connection.spotifyAccessToken ? strings.connected : strings.ready,
       ok: true,
       note: connection.spotifyAccessToken
-        ? `${connection.spotifyUser || 'Spotify'} 계정 연동됨`
+        ? isKo
+          ? `${connection.spotifyUser || 'Spotify'} 계정 연동됨`
+          : `Connected as ${connection.spotifyUser || 'Spotify'}`
         : connection.backendOnline
-          ? '공개 URL 가져오기 + YouTube Music 전곡 브릿지'
-          : '공개 URL 메타데이터 가져오기 + PKCE 계정 연동',
+          ? isKo
+            ? '공개 URL 가져오기 + YouTube Music 전곡 브릿지'
+            : 'Public URL import + full YouTube Music bridge'
+          : isKo
+            ? '공개 URL 메타데이터 가져오기 + PKCE 계정 연동'
+            : 'Public URL metadata import + optional PKCE sync',
     },
     {
       service: 'soundcloud',
-      status: connection.backendOnline ? strings.ready : '로컬 서버 필요',
+      status: connection.backendOnline ? strings.ready : isKo ? '로컬 서버 필요' : 'Local Server',
       ok: connection.backendOnline,
       note: connection.backendOnline
-        ? '트랙 검색 · URL 가져오기 · 프록시 스트리밍'
-        : '프록시 스트리밍을 위해 start_ipod.bat 실행 시 활성화',
+        ? isKo
+          ? '트랙 검색 · URL 가져오기 · 프록시 스트리밍'
+          : 'Track search · URL import · proxy streaming'
+        : isKo
+          ? '프록시 스트리밍을 위해 start_ipod.bat 실행 시 활성화'
+          : 'Enabled when running the local backend (start_ipod.bat)',
     },
     {
       service: 'apple',
@@ -220,14 +275,20 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       ok: true,
       note:
         connection.backendOnline && settings.appleFullTrackBridge
-          ? 'iTunes 검색 · YouTube Music 전곡 브릿지 활성'
-          : 'iTunes 실시간 검색 · 30초 공식 미리듣기 바로 재생',
+          ? isKo
+            ? 'iTunes 검색 · YouTube Music 전곡 브릿지 활성'
+            : 'iTunes search · full YouTube Music bridge active'
+          : isKo
+            ? 'iTunes 실시간 검색 · 30초 공식 미리듣기 바로 재생'
+            : 'Live iTunes search · 30s official preview playback',
     },
     {
       service: 'radio',
       status: strings.ready,
       ok: true,
-      note: 'SomaFM 기본 5채널 + Radio Browser 전 세계 라이브 검색',
+      note: isKo
+        ? '검증된 기본 5채널 + Radio Browser 전 세계 라이브 검색'
+        : '5 verified starter channels + global Radio Browser search',
     },
   ];
 
@@ -331,7 +392,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
         {activeTab === 'search' && (
           <div className="flex flex-col gap-3">
             {/* Service pills */}
-            <div className="flex flex-wrap gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {searchTabs.map((st) => {
                 const active = searchService === st.id;
                 return (
@@ -339,7 +400,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                     key={st.id}
                     type="button"
                     onClick={() => onSearchServiceChange(st.id)}
-                    className="flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                    className="flex cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 py-1 text-[10.5px] font-semibold whitespace-nowrap transition-colors"
                     style={{
                       backgroundColor: active ? tk.accentSoft : tk.pillBg,
                       color: active ? tk.accentText : tk.textMuted,
@@ -347,10 +408,10 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                     }}
                   >
                     <span
-                      className="h-2 w-2 rounded-full"
+                      className="h-1.5 w-1.5 shrink-0 rounded-full"
                       style={{ backgroundColor: st.color }}
                     />
-                    {st.label}
+                    <span className="truncate">{st.label}</span>
                   </button>
                 );
               })}
@@ -365,7 +426,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               className="flex gap-2"
             >
               <input
-                type="search"
+                type="text"
                 inputMode="search"
                 enterKeyHint="search"
                 value={searchQuery}
@@ -414,7 +475,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                 }}
               >
                 <SquaresFour size={14} weight="fill" />
-                Cover Flow로 자켓 보기 ({searchResults.length})
+                {strings.openCoverFlowJackets} ({searchResults.length})
               </button>
             )}
 
@@ -479,17 +540,12 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg bg-zinc-900"
                         title={strings.playNow}
                       >
-                        {track.artwork ? (
-                          <img
-                            src={track.artwork}
-                            alt={track.title}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-zinc-500">
-                            <MusicNotes size={18} />
-                          </div>
-                        )}
+                        <TrackArtwork
+                          src={track.artwork}
+                          alt={track.title}
+                          iconSize={18}
+                          isLight={tk.isLight}
+                        />
                         <div className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
                           <Play size={16} weight="fill" className="text-white" />
                         </div>
@@ -643,7 +699,11 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                           type="password"
                           value={ytKeyDraft}
                           onChange={(e) => setYtKeyDraft(e.target.value)}
-                          placeholder="YouTube Data API v3 Key (선택)"
+                          placeholder={
+                            isKo
+                              ? 'YouTube Data API v3 Key (선택)'
+                              : 'YouTube Data API v3 Key (Optional)'
+                          }
                           className="flex-1 rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
                           style={{
                             backgroundColor: tk.inputBg,
@@ -655,13 +715,21 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                           type="button"
                           onClick={() => {
                             onSaveYouTubeApiKey(ytKeyDraft);
-                            setYtKeySavedMsg(ytKeyDraft.trim() ? '저장됨' : '해제됨');
+                            setYtKeySavedMsg(
+                              ytKeyDraft.trim()
+                                ? isKo
+                                  ? '저장됨'
+                                  : 'Saved'
+                                : isKo
+                                  ? '해제됨'
+                                  : 'Cleared',
+                            );
                             window.setTimeout(() => setYtKeySavedMsg(null), 1800);
                           }}
                           className="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-[11px] font-semibold"
                           style={{ backgroundColor: tk.pillBg, color: tk.text }}
                         >
-                          저장
+                          {isKo ? '저장' : 'Save'}
                         </button>
                       </div>
                       {ytKeySavedMsg && (
@@ -685,7 +753,9 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         }
                         style={{ accentColor: tk.accent }}
                       />
-                      YouTube Music 전곡 브릿지 사용 (끄면 30초 공식 미리듣기)
+                      {isKo
+                        ? 'YouTube Music 전곡 브릿지 사용 (끄면 30초 공식 미리듣기)'
+                        : 'Use full YouTube Music bridge (off = 30s preview)'}
                     </label>
                   )}
 
@@ -727,7 +797,13 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                             className="cursor-pointer text-[11px] font-semibold hover:underline"
                             style={{ color: tk.statusOkText }}
                           >
-                            {spotifyExpanded ? '계정 연동 닫기' : '내 Spotify 계정 연동 (선택 · PKCE)'}
+                            {spotifyExpanded
+                              ? isKo
+                                ? '계정 연동 닫기'
+                                : 'Close account setup'
+                              : isKo
+                                ? '내 Spotify 계정 연동 (선택 · PKCE)'
+                                : 'Connect Spotify account (Optional · PKCE)'}
                           </button>
                           {spotifyExpanded && (
                             <div className="mt-2 flex flex-col gap-2">
@@ -864,17 +940,12 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                       onClick={() => onPlayTrack(track, queue)}
                       className="h-9 w-9 shrink-0 cursor-pointer overflow-hidden rounded-md bg-zinc-900"
                     >
-                      {track.artwork ? (
-                        <img
-                          src={track.artwork}
-                          alt={track.title}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-zinc-500">
-                          <MusicNotes size={15} />
-                        </div>
-                      )}
+                      <TrackArtwork
+                        src={track.artwork}
+                        alt={track.title}
+                        iconSize={15}
+                        isLight={tk.isLight}
+                      />
                     </button>
                     <button
                       type="button"

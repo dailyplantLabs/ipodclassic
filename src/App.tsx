@@ -22,6 +22,7 @@ import {
   REPEAT_LABELS,
   THEME_LABELS,
   t,
+  type I18nStrings,
 } from './i18n/strings';
 import { triggerHaptic } from './audio/haptics';
 import { useBatteryStatus } from './hooks/useBatteryStatus';
@@ -137,6 +138,39 @@ function buildCoverFlowAlbums(tracks: Track[]): CoverFlowAlbum[] {
   return Array.from(map.values());
 }
 
+function resolveScreenTitle(screen: MenuScreen, strings: I18nStrings): string {
+  switch (screen.type) {
+    case 'main':
+      return strings.ipod;
+    case 'music':
+      return strings.music;
+    case 'coverflow':
+      return screen.param && screen.param !== 'search'
+        ? `${SERVICE_META[screen.param as StreamingService]?.label || ''} · ${strings.coverFlow}`
+        : strings.coverFlow;
+    case 'playlists':
+      return strings.playlists;
+    case 'artists':
+      return strings.artists;
+    case 'albums':
+      return strings.albums;
+    case 'songs':
+      return strings.songs;
+    case 'services':
+      return strings.services;
+    case 'search':
+      return strings.search;
+    case 'settings':
+      return strings.settings;
+    case 'about':
+      return strings.about;
+    case 'now-playing':
+      return strings.nowPlaying;
+    default:
+      return screen.title;
+  }
+}
+
 function loadJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -170,6 +204,7 @@ export function App() {
   const [isBacklightDimmed, setIsBacklightDimmed] = useState(false);
   const [quickScrollLetter, setQuickScrollLetter] = useState<string | null>(null);
   const [blinkingRowId, setBlinkingRowId] = useState<string | null>(null);
+  const [lcdToast, setLcdToast] = useState<string | null>(null);
   const [seekIndicator, setSeekIndicator] = useState<'ff' | 'rw' | null>(null);
   const [ipodSearchQuery, setIpodSearchQuery] = useState('');
 
@@ -189,8 +224,15 @@ export function App() {
   const quickLetterTimerRef = useRef<number | null>(null);
   const backlightTimerRef = useRef<number | null>(null);
   const blinkTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const seekIndTimerRef = useRef<number | null>(null);
   const npAutoReturnTimerRef = useRef<number | null>(null);
+
+  const showLcdToast = useCallback((msg: string, ms = 2200) => {
+    setLcdToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setLcdToast(null), ms);
+  }, []);
 
   // Navigation stack
   const [stack, setStack] = useState<MenuScreen[]>([
@@ -438,31 +480,41 @@ export function App() {
     }
   }, [allTracks, setQueue]);
 
-  // Check backend health + Spotify OAuth callback
+  // Check backend health (skip on static GitHub Pages hosts to avoid 404 console noise) + Spotify OAuth callback
   useEffect(() => {
-    fetch('/api/health')
-      .then(async (r) => {
-        const ct = r.headers.get('content-type') || '';
-        if (!r.ok || !ct.includes('application/json')) return null;
-        return (await r.json()) as { status?: string; ytdlp?: string };
-      })
-      .then((data) => {
-        if (data?.status === 'ok') {
-          setConnection((prev) => ({
-            ...prev,
-            backendOnline: true,
-            ytdlpVersion: data.ytdlp || null,
-          }));
-        } else {
+    const isStaticPages =
+      typeof window !== 'undefined' &&
+      (window.location.hostname.endsWith('github.io') ||
+        window.location.hostname.endsWith('pages.dev'));
+
+    if (isStaticPages) {
+      setConnection((prev) => ({ ...prev, backendOnline: false }));
+      setBackendChecked(true);
+    } else {
+      fetch('/api/health')
+        .then(async (r) => {
+          const ct = r.headers.get('content-type') || '';
+          if (!r.ok || !ct.includes('application/json')) return null;
+          return (await r.json()) as { status?: string; ytdlp?: string };
+        })
+        .then((data) => {
+          if (data?.status === 'ok') {
+            setConnection((prev) => ({
+              ...prev,
+              backendOnline: true,
+              ytdlpVersion: data.ytdlp || null,
+            }));
+          } else {
+            setConnection((prev) => ({ ...prev, backendOnline: false }));
+          }
+        })
+        .catch(() => {
           setConnection((prev) => ({ ...prev, backendOnline: false }));
-        }
-      })
-      .catch(() => {
-        setConnection((prev) => ({ ...prev, backendOnline: false }));
-      })
-      .finally(() => {
-        setBackendChecked(true);
-      });
+        })
+        .finally(() => {
+          setBackendChecked(true);
+        });
+    }
 
     handleSpotifyCallbackIfPresent()
       .then((auth) => {
@@ -719,10 +771,14 @@ export function App() {
         createdAt: Date.now(),
       };
       setCustomPlaylists((prev) => [newPl, ...prev]);
-      playAndOpenNowPlaying(imported[0], imported);
+      const nextQueue =
+        imported.length === 1
+          ? [imported[0], ...playback.queue.filter((tr) => tr.id !== imported[0].id)]
+          : imported;
+      playAndOpenNowPlaying(imported[0], nextQueue);
       return { count: imported.length, name };
     },
-    [connection.backendOnline, playAndOpenNowPlaying],
+    [connection.backendOnline, playAndOpenNowPlaying, playback.queue],
   );
 
   const handleAddLocalFiles = useCallback(
@@ -947,7 +1003,10 @@ export function App() {
         return [
           {
             id: '__open_hub__',
-            label: `${SERVICE_META[svc].label} 검색/연동 열기`,
+            label:
+              settings.language === 'ko'
+                ? `${SERVICE_META[svc].label} 검색/연동 열기`
+                : `Open ${SERVICE_META[svc].label} Hub`,
             hasArrow: true,
           },
         ];
@@ -955,7 +1014,10 @@ export function App() {
       return [
         {
           id: '__service_coverflow__',
-          label: `Cover Flow (${list.length}개 앨범 자켓)`,
+          label:
+            settings.language === 'ko'
+              ? `Cover Flow (${list.length}개 앨범 자켓)`
+              : `Cover Flow (${list.length} Jackets)`,
           hasArrow: true,
         },
         ...list.map((tr) => ({
@@ -968,14 +1030,20 @@ export function App() {
         })),
         {
           id: '__open_hub__',
-          label: `${SERVICE_META[svc].label} 더 검색 / 가져오기`,
+          label:
+            settings.language === 'ko'
+              ? `${SERVICE_META[svc].label} 더 검색 / 가져오기`
+              : `More ${SERVICE_META[svc].label}`,
           hasArrow: true,
         },
       ];
     }
     if (type === 'settings') {
-      return [
+      const items: ListMenuRow[] = [
         { id: 'openHub', label: strings.openStreamingHub, hasArrow: true },
+        ...(nativeBridge.isNative()
+          ? [{ id: 'switchWebsite', label: strings.switchWebsite, hasArrow: true }]
+          : []),
         {
           id: 'installPwa',
           label: strings.installApp,
@@ -1020,10 +1088,11 @@ export function App() {
         { id: 'about', label: strings.about, hasArrow: true },
         { id: 'reset', label: strings.resetLibrary },
       ];
+      return items;
     }
     if (type === 'about') {
       const batLabel = battery.supported
-        ? `${Math.round(battery.level * 100)}%${battery.charging ? ' (충전 중)' : ''}`
+        ? `${Math.round(battery.level * 100)}%${battery.charging ? ` (${strings.charging})` : ''}`
         : settings.language === 'ko'
           ? '브라우저 제한'
           : 'Limited';
@@ -1031,13 +1100,17 @@ export function App() {
       const shellLabel =
         plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web / PWA';
       return [
-        { id: 'model', label: 'Model', subValue: 'iPod Classic Web' },
-        { id: 'shell', label: 'Shell', subValue: shellLabel },
-        { id: 'battery', label: 'Battery', subValue: batLabel },
-        { id: 'capacity', label: 'Library', subValue: `${allTracks.length} ${strings.tracks}` },
-        { id: 'backend', label: 'API Bridge', subValue: connection.backendOnline ? 'Online' : 'Offline' },
+        { id: 'model', label: strings.aboutModel, subValue: 'iPod Classic Web' },
+        { id: 'shell', label: strings.aboutShell, subValue: shellLabel },
+        { id: 'battery', label: strings.aboutBattery, subValue: batLabel },
+        { id: 'capacity', label: strings.aboutLibrary, subValue: `${allTracks.length} ${strings.tracks}` },
+        {
+          id: 'backend',
+          label: strings.aboutApiBridge,
+          subValue: connection.backendOnline ? 'Online' : 'Offline',
+        },
         { id: 'ytdlp', label: 'yt-dlp', subValue: connection.ytdlpVersion || '-' },
-        { id: 'services', label: 'Services', subValue: 'YT · SP · SC · AM' },
+        { id: 'services', label: strings.aboutServices, subValue: 'YT · SP · SC · AM' },
       ];
     }
     return [];
@@ -1195,30 +1268,41 @@ export function App() {
     (charIdx: number) => {
       const ch = SEARCH_WHEEL_CHARS[charIdx];
       if (!ch) return;
-      if (ch === '키보드 입력') {
+      if (ch === '__kb__') {
         openKeyboardPopup();
       } else if (ch === '⌫') {
         setIpodSearchQuery((q) => q.slice(0, -1));
       } else if (ch === '␣') {
         setIpodSearchQuery((q) => `${q} `);
-      } else if (ch === '결과 보기') {
+      } else if (ch === '__results__') {
         pushScreen({
           id: `search_res_${Date.now()}`,
           type: 'search-results',
           title: ipodSearchQuery.trim() || strings.search,
           selectedIndex: 0,
         });
-      } else if (ch === '온라인 검색') {
+      } else if (ch === '__online__') {
         const q = ipodSearchQuery.trim() || 'city pop';
-        setSearchService('youtube');
+        const targetSvc: 'youtube' | 'apple' =
+          connection.backendOnline || youtubeApiKey.trim() ? 'youtube' : 'apple';
+        setSearchService(targetSvc);
         setSearchQuery(q);
         openServiceHub('search');
-        runSearch(q, 'youtube');
+        runSearch(q, targetSvc);
       } else {
         setIpodSearchQuery((q) => q + ch);
       }
     },
-    [ipodSearchQuery, openKeyboardPopup, openServiceHub, pushScreen, runSearch, strings.search],
+    [
+      connection.backendOnline,
+      ipodSearchQuery,
+      openKeyboardPopup,
+      openServiceHub,
+      pushScreen,
+      runSearch,
+      strings.search,
+      youtubeApiKey,
+    ],
   );
 
   // Select handler (Center button or row click)
@@ -1242,7 +1326,13 @@ export function App() {
           setCfTrackIdx(0);
         } else {
           const tr = alb.tracks[cfTrackIdx] || alb.tracks[0];
-          if (tr) playAndOpenNowPlaying(tr, alb.tracks);
+          if (tr) {
+            const context =
+              alb.tracks.length > 1
+                ? alb.tracks
+                : activeCoverFlowAlbums.flatMap((a) => a.tracks);
+            playAndOpenNowPlaying(tr, context);
+          }
         }
         return;
       }
@@ -1424,6 +1514,8 @@ export function App() {
       if (type === 'settings') {
         if (row.id === 'openHub') {
           openServiceHub('search');
+        } else if (row.id === 'switchWebsite') {
+          nativeBridge.openSiteSwitcher();
         } else if (row.id === 'installPwa') {
           if (isInstalled) return;
           if (canPromptInstall) {
@@ -1473,7 +1565,19 @@ export function App() {
           setCustomPlaylists([]);
           setLocalTracks([]);
           setOnTheGoIds([]);
+          setRatings({});
+          setIpodSearchQuery('');
+          setSearchError(null);
           setQueue(STARTER_TRACKS);
+          localStorage.removeItem(STORAGE_TRACKS);
+          localStorage.removeItem(STORAGE_PLAYLISTS);
+          localStorage.removeItem(STORAGE_ONTHEGO);
+          localStorage.removeItem(STORAGE_RATINGS);
+          triggerHaptic(settings.hapticLevel, 'confirm');
+          setBlinkingRowId('reset');
+          if (blinkTimerRef.current !== null) window.clearTimeout(blinkTimerRef.current);
+          blinkTimerRef.current = window.setTimeout(() => setBlinkingRowId(null), 600);
+          showLcdToast(strings.libraryResetDone);
         }
       }
     },
@@ -1499,6 +1603,7 @@ export function App() {
       searchResults,
       setQueue,
       settings,
+      showLcdToast,
       strings,
       triggerInstall,
       updateSettings,
@@ -1522,6 +1627,12 @@ export function App() {
         closeKeyboardPopup();
         return;
       }
+      if ((showShortcutsModal || showInstallModal) && e.key === 'Escape') {
+        e.preventDefault();
+        setShowShortcutsModal(false);
+        setShowInstallModal(false);
+        return;
+      }
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -1536,10 +1647,14 @@ export function App() {
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        handleScroll(1);
+        const dir: 1 | -1 =
+          currentScreen.type === 'now-playing' && npMode !== 'scrub' ? -1 : 1;
+        handleScroll(dir);
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
-        handleScroll(-1);
+        const dir: 1 | -1 =
+          currentScreen.type === 'now-playing' && npMode !== 'scrub' ? 1 : -1;
+        handleScroll(dir);
       } else if (e.key === 'Enter' || e.key === 'ArrowRight') {
         e.preventDefault();
         executeSelectAt(currentScreen.selectedIndex);
@@ -1562,13 +1677,17 @@ export function App() {
   }, [
     closeKeyboardPopup,
     currentScreen.selectedIndex,
+    currentScreen.type,
     executeSelectAt,
     handleAnyInteraction,
     handleMenu,
     handleScroll,
     keyboardPopupOpen,
+    npMode,
     playNext,
     playPrev,
+    showInstallModal,
+    showShortcutsModal,
     togglePlayPause,
   ]);
 
@@ -1632,7 +1751,14 @@ export function App() {
                 setCfFlipped(false);
               }
             }}
-            onPlayTrack={(tr, albumTracks) => playAndOpenNowPlaying(tr, albumTracks)}
+            onPlayTrack={(tr, albumTracks) =>
+              playAndOpenNowPlaying(
+                tr,
+                albumTracks.length > 1
+                  ? albumTracks
+                  : activeCoverFlowAlbums.flatMap((a) => a.tracks),
+              )
+            }
           />
         </div>
       );
@@ -1664,6 +1790,7 @@ export function App() {
             query={ipodSearchQuery}
             selectedIndex={currentScreen.selectedIndex}
             matches={searchMatches}
+            lang={settings.language}
             onPickCharIndex={(idx) => {
               updateCurrentIndex(idx);
               handleSearchCharPick(idx);
@@ -1794,13 +1921,15 @@ export function App() {
             brightness={settings.brightness}
             batteryLevel={battery.level}
             batteryCharging={battery.charging}
-            statusTitle={currentScreen.title}
+            statusTitle={resolveScreenTitle(currentScreen, strings)}
             isPlaying={playback.isPlaying}
             hasTrack={Boolean(playback.currentTrack)}
             activeService={playback.currentTrack?.service}
             isSleeping={isSleeping}
             isBacklightDimmed={isBacklightDimmed}
             showMobileHubButton={settings.showHubButton}
+            hubButtonLabel={strings.hubTitle}
+            lcdToast={lcdToast}
             onScroll={handleScroll}
             onMenu={handleMenu}
             onMenuLongPress={popToMain}
@@ -1915,6 +2044,7 @@ export function App() {
         open={keyboardPopupOpen}
         inputRef={keyboardInputRef}
         theme={settings.theme}
+        lang={settings.language}
         query={ipodSearchQuery}
         onQueryChange={setIpodSearchQuery}
         localMatchCount={searchMatches.length}
@@ -1971,31 +2101,58 @@ export function App() {
                   <p className="font-semibold" style={{ color: tk.text }}>
                     iPhone / iPad (Safari)
                   </p>
-                  <ol className="list-decimal space-y-1.5 pl-4">
-                    <li>Safari 하단의 <strong>공유(□↑)</strong> 버튼을 누릅니다.</li>
-                    <li>메뉴를 내려 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
-                    <li>오른쪽 상단 <strong>추가</strong>를 누르면 주소창 없는 실제 iPod Classic 앱으로 실행됩니다.</li>
-                  </ol>
+                  {settings.language === 'ko' ? (
+                    <ol className="list-decimal space-y-1.5 pl-4">
+                      <li>Safari 하단의 <strong>공유(□↑)</strong> 버튼을 누릅니다.</li>
+                      <li>메뉴를 내려 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
+                      <li>오른쪽 상단 <strong>추가</strong>를 누르면 주소창 없는 실제 iPod Classic 앱으로 실행됩니다.</li>
+                    </ol>
+                  ) : (
+                    <ol className="list-decimal space-y-1.5 pl-4">
+                      <li>Tap the <strong>Share (□↑)</strong> button at the bottom of Safari.</li>
+                      <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
+                      <li>Tap <strong>Add</strong> to launch full-screen like a native iPod Classic.</li>
+                    </ol>
+                  )}
                 </>
               ) : (
                 <>
                   <p className="font-semibold" style={{ color: tk.text }}>
-                    Android / Desktop 설치 방법
+                    {settings.language === 'ko'
+                      ? 'Android / Desktop 설치 방법'
+                      : 'Install on Android / Desktop'}
                   </p>
-                  <ol className="list-decimal space-y-1.5 pl-4">
-                    <li>
-                      <strong>Android (Chrome)</strong>: 우측 상단 메뉴(⋮) →{' '}
-                      <strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>
-                    </li>
-                    <li>
-                      <strong>PC (Chrome / Edge)</strong>: 주소창 우측{' '}
-                      <strong>설치 아이콘(⊕)</strong> 클릭
-                    </li>
-                    <li>
-                      <strong>iPhone (Safari)</strong>: 하단 <strong>공유(□↑)</strong> →{' '}
-                      <strong>홈 화면에 추가</strong>
-                    </li>
-                  </ol>
+                  {settings.language === 'ko' ? (
+                    <ol className="list-decimal space-y-1.5 pl-4">
+                      <li>
+                        <strong>Android (Chrome)</strong>: 우측 상단 메뉴(⋮) →{' '}
+                        <strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>
+                      </li>
+                      <li>
+                        <strong>PC (Chrome / Edge)</strong>: 주소창 우측{' '}
+                        <strong>설치 아이콘(⊕)</strong> 클릭
+                      </li>
+                      <li>
+                        <strong>iPhone (Safari)</strong>: 하단 <strong>공유(□↑)</strong> →{' '}
+                        <strong>홈 화면에 추가</strong>
+                      </li>
+                    </ol>
+                  ) : (
+                    <ol className="list-decimal space-y-1.5 pl-4">
+                      <li>
+                        <strong>Android (Chrome)</strong>: Menu (⋮) →{' '}
+                        <strong>Install app</strong> or <strong>Add to Home screen</strong>
+                      </li>
+                      <li>
+                        <strong>Desktop (Chrome / Edge)</strong>: Click the{' '}
+                        <strong>Install icon (⊕)</strong> in the address bar
+                      </li>
+                      <li>
+                        <strong>iPhone (Safari)</strong>: Tap <strong>Share (□↑)</strong> →{' '}
+                        <strong>Add to Home Screen</strong>
+                      </li>
+                    </ol>
+                  )}
                 </>
               )}
             </div>
@@ -2022,18 +2179,28 @@ export function App() {
                 onClick={() => setShowShortcutsModal(false)}
                 className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
                 style={{ color: tk.textMuted }}
+                aria-label="Close shortcuts"
               >
                 <X size={16} />
               </button>
             </div>
             <div className="space-y-2 text-xs">
-              {[
-                ['↑ / ↓', '클릭 휠 회전 (고속 회전 시 가속 + 초성 표시)'],
-                ['Enter / →', '중앙 선택 (길게 누르면 On-The-Go 추가)'],
-                ['Esc / ←', 'MENU (길게 누르면 최상단 메인 메뉴)'],
-                ['Space', '재생 / 일시정지 (⏯ 길게 누르면 잠자기/깨우기)'],
-                ['[ / ]', '이전 / 다음 곡 (⏮/⏭ 길게 누르면 탐색)'],
-              ].map(([keyCap, desc]) => (
+              {(settings.language === 'ko'
+                ? [
+                    ['↑ / ↓', '클릭 휠 회전 / 재생 중 볼륨 조절'],
+                    ['Enter / →', '중앙 선택 (길게 누르면 On-The-Go 추가)'],
+                    ['Esc / ←', 'MENU (길게 누르면 최상단 메인 메뉴)'],
+                    ['Space', '재생 / 일시정지 (⏯ 길게 누르면 잠자기/깨우기)'],
+                    ['[ / ]', '이전 / 다음 곡 (⏮/⏭ 길게 누르면 탐색)'],
+                  ]
+                : [
+                    ['↑ / ↓', 'Rotate wheel / Volume up & down'],
+                    ['Enter / →', 'Select (Hold: Add to On-The-Go)'],
+                    ['Esc / ←', 'MENU (Hold: Return to main menu)'],
+                    ['Space', 'Play / Pause (Hold: Sleep / Wake)'],
+                    ['[ / ]', 'Prev / Next track (Hold: Scrub)'],
+                  ]
+              ).map(([keyCap, desc]) => (
                 <div key={keyCap} className="flex items-center justify-between gap-3">
                   <kbd
                     className="shrink-0 rounded px-2 py-0.5 font-mono text-[11px] font-semibold"

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { SpeakerHigh, SpeakerLow, SpeakerX, Star } from '@phosphor-icons/react';
 import type { EQPreset, PlaybackState } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
@@ -39,8 +39,13 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
   seekIndicator,
   onSeek,
 }) => {
+  const [artFailed, setArtFailed] = useState(false);
   const { currentTrack, queue, queueIndex, currentTime, duration, isBuffering, isBridging, bridgeLabel, error } =
     playback;
+
+  useEffect(() => {
+    setArtFailed(false);
+  }, [currentTrack?.id, currentTrack?.artwork]);
 
   if (!currentTrack) {
     return (
@@ -50,18 +55,22 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
     );
   }
 
-  const isRadio = currentTrack.service === 'radio' || (currentTrack.service === 'youtube' && duration <= 0);
+  const isRadio =
+    currentTrack.service === 'radio' ||
+    (currentTrack.service === 'youtube' && (currentTrack.duration <= 0 || duration <= 0 || duration > 43200));
   const pct = !isRadio && duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const remaining = !isRadio && duration > 0 ? Math.max(0, duration - currentTime) : 0;
   const isLongTitle = currentTrack.title.length > 20;
 
   return (
-    <div className="flex h-full w-full flex-col justify-between bg-gradient-to-b from-white via-[#fafbfc] to-[#e9edf2] px-3 pt-2.5 pb-2 text-zinc-900 select-none">
+    <div className="flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-b from-white via-[#fafbfc] to-[#e9edf2] px-3 pt-2.5 pb-2 text-zinc-900 select-none">
       {/* Top Track Index */}
-      <div className="flex items-center justify-between text-[10px] font-bold text-zinc-500">
-        <span>{queue.length > 0 ? `${Math.max(1, queueIndex + 1)} / ${queue.length}` : '1 / 1'}</span>
+      <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-zinc-500">
+        <span className="shrink-0 tabular-nums">
+          {queue.length > 0 ? `${Math.max(1, queueIndex + 1)} / ${queue.length}` : '1 / 1'}
+        </span>
         <span
-          className="rounded px-1.5 py-[1px] text-[8.5px] font-extrabold text-white"
+          className="max-w-[68%] truncate rounded px-1.5 py-[1px] text-[8.5px] font-extrabold text-white"
           style={{ backgroundColor: SERVICE_META[currentTrack.service].color }}
         >
           {bridgeLabel || SERVICE_META[currentTrack.service].label}
@@ -97,11 +106,12 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
               className="relative h-[106px] w-[106px] overflow-hidden rounded-[3px] border border-zinc-300 bg-zinc-900 shadow-lg"
               style={{ transform: 'rotateY(14deg)' }}
             >
-              {currentTrack.artwork ? (
+              {currentTrack.artwork && !artFailed ? (
                 <img
                   src={currentTrack.artwork}
                   alt={currentTrack.title}
                   className="h-full w-full object-cover"
+                  onError={() => setArtFailed(true)}
                 />
               ) : (
                 <div className="flex h-full w-full items-center justify-center text-[10px] font-semibold text-zinc-400">
@@ -234,9 +244,9 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
               )}
             </div>
 
-            <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-zinc-700">
-              <span>{isRadio ? strings.live : formatTime(currentTime)}</span>
-              <span className="text-[9px] font-bold text-sky-700">
+            <div className="mt-1 flex items-center justify-between gap-1 text-[10px] font-bold text-zinc-700">
+              <span className="shrink-0 tabular-nums">{isRadio ? strings.live : formatTime(currentTime)}</span>
+              <span className="min-w-0 truncate px-1 text-center text-[9px] font-bold text-sky-700">
                 {seekIndicator === 'ff'
                   ? '>>'
                   : seekIndicator === 'rw'
@@ -247,7 +257,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
                         ? strings.detailHint
                         : ''}
               </span>
-              <span>{isRadio ? '24/7' : `-${formatTime(remaining)}`}</span>
+              <span className="shrink-0 tabular-nums">{isRadio ? '24/7' : `-${formatTime(remaining)}`}</span>
             </div>
           </div>
         )}

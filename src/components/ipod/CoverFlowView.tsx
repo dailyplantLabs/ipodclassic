@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { StreamingService, Track } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 
@@ -28,6 +28,24 @@ export const CoverFlowView: React.FC<CoverFlowViewProps> = ({
   onSelectAlbum,
   onPlayTrack,
 }) => {
+  const backListRef = useRef<HTMLDivElement>(null);
+  const activeTrackRef = useRef<HTMLButtonElement>(null);
+  const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (!flipped) return;
+    const container = backListRef.current;
+    const el = activeTrackRef.current;
+    if (!container || !el) return;
+    const elTop = el.offsetTop;
+    const elBottom = elTop + el.offsetHeight;
+    if (elTop < container.scrollTop) {
+      container.scrollTop = elTop;
+    } else if (elBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = elBottom - container.clientHeight;
+    }
+  }, [flipped, flippedTrackIndex, selectedIndex]);
+
   if (albums.length === 0) {
     return (
       <div className="flex h-full items-center justify-center bg-black text-[12px] text-zinc-400">
@@ -71,12 +89,15 @@ export const CoverFlowView: React.FC<CoverFlowViewProps> = ({
                 className="coverflow-reflect absolute inset-0 overflow-hidden rounded-[2px] border border-white/25 bg-zinc-900 shadow-2xl"
                 style={{ backfaceVisibility: 'hidden' }}
               >
-                {alb.artwork ? (
+                {alb.artwork && !brokenArts[alb.artwork] ? (
                   <img
                     src={alb.artwork}
                     alt={alb.album}
                     className="h-full w-full object-cover"
                     draggable={false}
+                    onError={() =>
+                      setBrokenArts((prev) => ({ ...prev, [alb.artwork]: true }))
+                    }
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-zinc-700 to-zinc-900 p-2 text-center text-[10px] font-semibold">
@@ -88,6 +109,7 @@ export const CoverFlowView: React.FC<CoverFlowViewProps> = ({
               {/* Back Face (Tracklist Flip) */}
               {isCenter && (
                 <div
+                  ref={backListRef}
                   className="ipod-scroll absolute inset-0 overflow-y-auto rounded-[2px] border border-zinc-400/60 bg-white/95 text-zinc-900 shadow-2xl"
                   style={{
                     backfaceVisibility: 'hidden',
@@ -100,6 +122,7 @@ export const CoverFlowView: React.FC<CoverFlowViewProps> = ({
                   {alb.tracks.map((tr, tIdx) => (
                     <button
                       key={tr.id}
+                      ref={tIdx === flippedTrackIndex ? activeTrackRef : null}
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();

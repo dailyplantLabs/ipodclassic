@@ -1,20 +1,28 @@
 import React, { useEffect, useRef } from 'react';
 import { MagnifyingGlass } from '@phosphor-icons/react';
-import type { Track } from '../../types/music';
+import type { Language, Track } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 
 export const SEARCH_WHEEL_CHARS = [
-  '키보드 입력', '결과 보기', '온라인 검색',
+  '__kb__', '__results__', '__online__',
   'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
   'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
   '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
   '␣', '⌫',
 ];
 
+function getWheelLabel(token: string, lang: Language): string {
+  if (token === '__kb__') return lang === 'ko' ? '키보드 입력' : 'Keyboard';
+  if (token === '__results__') return lang === 'ko' ? '결과 보기' : 'Results';
+  if (token === '__online__') return lang === 'ko' ? '온라인 검색' : 'Online';
+  return token;
+}
+
 interface InScreenSearchViewProps {
   query: string;
   selectedIndex: number;
   matches: Track[];
+  lang: Language;
   onPickCharIndex: (idx: number) => void;
   onPlayMatch: (track: Track, list: Track[]) => void;
 }
@@ -23,11 +31,17 @@ export const InScreenSearchView: React.FC<InScreenSearchViewProps> = ({
   query,
   selectedIndex,
   matches,
+  lang,
 }) => {
+  const stripRef = useRef<HTMLDivElement>(null);
   const activeCharRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    activeCharRef.current?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    const strip = stripRef.current;
+    const el = activeCharRef.current;
+    if (!strip || !el) return;
+    const targetLeft = el.offsetLeft - strip.clientWidth / 2 + el.offsetWidth / 2;
+    strip.scrollLeft = Math.max(0, targetLeft);
   }, [selectedIndex]);
 
   return (
@@ -44,12 +58,18 @@ export const InScreenSearchView: React.FC<InScreenSearchViewProps> = ({
         </span>
       </div>
 
-      {/* Live filtered library tracks (preview — use '결과 보기' via wheel to enter & play) */}
-      <div className="ipod-scroll flex-1 overflow-y-auto bg-white">
+      {/* Live filtered library tracks (preview — use 'Results' via wheel to enter & play) */}
+      <div className="ipod-scroll flex-1 overflow-x-hidden overflow-y-auto bg-white">
         {matches.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center px-3 text-center text-[10.5px] text-zinc-500">
-            <p className="font-semibold">일치하는 로컬 곡 없음</p>
-            <p className="mt-0.5 text-[9.5px]">휠 끝의 &lsquo;온라인 검색&rsquo;으로 찾아보세요.</p>
+            <p className="font-semibold">
+              {lang === 'ko' ? '일치하는 로컬 곡 없음' : 'No matching local tracks'}
+            </p>
+            <p className="mt-0.5 text-[9.5px]">
+              {lang === 'ko'
+                ? '휠의 ‘온라인 검색’으로 스트리밍에서 찾아보세요.'
+                : 'Select ‘Online’ on the wheel to search streaming.'}
+            </p>
           </div>
         ) : (
           matches.slice(0, 20).map((tr) => (
@@ -71,10 +91,11 @@ export const InScreenSearchView: React.FC<InScreenSearchViewProps> = ({
 
       {/* Bottom authentic horizontal Click Wheel letter picker */}
       <div className="shrink-0 border-t border-zinc-300 bg-zinc-200 pt-1.5 pb-1">
-        <div className="ipod-scroll flex items-center gap-1 overflow-x-auto px-2">
+        <div ref={stripRef} className="ipod-scroll flex items-center gap-1 overflow-x-auto px-2">
           {SEARCH_WHEEL_CHARS.map((ch, idx) => {
             const isSelected = idx === selectedIndex;
-            const isWide = ch.length > 2;
+            const label = getWheelLabel(ch, lang);
+            const isWide = ch.startsWith('__');
             return (
               <div
                 key={ch}
@@ -87,13 +108,15 @@ export const InScreenSearchView: React.FC<InScreenSearchViewProps> = ({
                       : 'text-zinc-800'
                 }`}
               >
-                {ch}
+                {label}
               </div>
             );
           })}
         </div>
         <div className="mt-1 px-2 text-center text-[8.5px] font-semibold text-zinc-600">
-          중앙 버튼: 키보드 열기 · 휠 회전: 이동
+          {lang === 'ko'
+            ? '중앙 버튼: 선택/키보드 · 휠 회전: 이동'
+            : 'Center: Select/Keyboard · Wheel: Move'}
         </div>
       </div>
     </div>

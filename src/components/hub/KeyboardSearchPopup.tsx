@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Link as LinkIcon, MagnifyingGlass, X } from '@phosphor-icons/react';
-import type { IPodTheme } from '../../types/music';
+import type { IPodTheme, Language } from '../../types/music';
 import { getThemeTokens } from '../../theme/themeTokens';
 
 interface KeyboardSearchPopupProps {
   open: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   theme: IPodTheme;
+  lang: Language;
   query: string;
   onQueryChange: (q: string) => void;
   localMatchCount: number;
@@ -20,6 +21,7 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
   open,
   inputRef,
   theme,
+  lang,
   query,
   onQueryChange,
   localMatchCount,
@@ -31,6 +33,7 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const tk = getThemeTokens(theme);
+  const isKo = lang === 'ko';
 
   const trimmed = query.trim();
   const isUrl = /^https?:\/\//i.test(trimmed);
@@ -43,7 +46,13 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
       try {
         await onSubmitUrlImport(trimmed);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'URL 가져오기에 실패했습니다.');
+        setError(
+          err instanceof Error
+            ? err.message
+            : isKo
+              ? 'URL 가져오기에 실패했습니다.'
+              : 'Failed to import URL.',
+        );
       } finally {
         setBusy(false);
       }
@@ -81,7 +90,13 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
               <MagnifyingGlass size={15} weight="bold" style={{ color: tk.accent }} />
             )}
             <span className="text-xs font-bold" style={{ color: tk.text }}>
-              {isUrl ? 'URL 바로 가져오기' : '검색 및 URL 입력'}
+              {isUrl
+                ? isKo
+                  ? 'URL 바로 가져오기'
+                  : 'Import URL'
+                : isKo
+                  ? '검색 및 URL 입력'
+                  : 'Search or Paste URL'}
             </span>
           </div>
           <button
@@ -103,7 +118,7 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
           >
             <input
               ref={inputRef}
-              type="search"
+              type="text"
               inputMode="search"
               enterKeyHint={isUrl ? 'go' : 'search'}
               autoComplete="off"
@@ -115,7 +130,11 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
                 setError(null);
                 onQueryChange(e.target.value);
               }}
-              placeholder="곡명, 아티스트 또는 스트리밍 URL..."
+              placeholder={
+                isKo
+                  ? '곡명, 아티스트 또는 스트리밍 URL...'
+                  : 'Song, artist, or streaming URL...'
+              }
               className="w-full bg-transparent text-sm focus:outline-none"
               style={{ color: tk.text }}
             />
@@ -157,7 +176,17 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
               className="flex-1 cursor-pointer rounded-xl py-2.5 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-50"
               style={{ backgroundColor: tk.buttonBg, color: tk.buttonText }}
             >
-              {busy ? '가져오는 중...' : isUrl ? 'URL 바로 가져오기' : '스트리밍 검색'}
+              {busy
+                ? isKo
+                  ? '가져오는 중...'
+                  : 'Importing...'
+                : isUrl
+                  ? isKo
+                    ? 'URL 바로 가져오기'
+                    : 'Import URL'
+                  : isKo
+                    ? '스트리밍 검색'
+                    : 'Search Streaming'}
             </button>
             {!isUrl && (
               <button
@@ -171,7 +200,7 @@ export const KeyboardSearchPopup: React.FC<KeyboardSearchPopupProps> = ({
                   color: tk.text,
                 }}
               >
-                iPod 보관함 ({localMatchCount})
+                {isKo ? `iPod 보관함 (${localMatchCount})` : `iPod Library (${localMatchCount})`}
               </button>
             )}
           </div>

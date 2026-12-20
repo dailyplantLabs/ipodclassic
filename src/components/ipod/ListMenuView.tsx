@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CaretRight, MusicNotes, SpeakerHigh } from '@phosphor-icons/react';
 import type { StreamingService } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
@@ -31,11 +31,22 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
   blinkingRowId,
   onRowClick,
 }) => {
+  const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex]);
+    const container = listRef.current;
+    const el = activeRef.current;
+    if (!container || !el) return;
+    const elTop = el.offsetTop;
+    const elBottom = elTop + el.offsetHeight;
+    if (elTop < container.scrollTop) {
+      container.scrollTop = elTop;
+    } else if (elBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = elBottom - container.clientHeight;
+    }
+  }, [selectedIndex, rows.length]);
 
   if (rows.length === 0) {
     return (
@@ -47,7 +58,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
 
   return (
     <div className="relative h-full w-full bg-white text-zinc-900">
-      <div className="ipod-scroll h-full w-full overflow-y-auto">
+      <div ref={listRef} className="ipod-scroll h-full w-full overflow-x-hidden overflow-y-auto">
         {rows.map((row, idx) => {
           const isSelected = idx === selectedIndex;
           const isBlinking = blinkingRowId === row.id;
@@ -68,15 +79,18 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <div className="h-[32px] w-[32px] shrink-0 overflow-hidden rounded-[2px] border border-zinc-300/80 bg-zinc-800 shadow-xs">
-                    {row.artwork ? (
+                    {row.artwork && !brokenArts[row.artwork] ? (
                       <img
                         src={row.artwork}
                         alt={row.label}
                         className="h-full w-full object-cover"
                         loading="lazy"
+                        onError={() =>
+                          setBrokenArts((prev) => ({ ...prev, [row.artwork!]: true }))
+                        }
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-zinc-400">
+                      <div className="flex h-full w-full items-center justify-center text-zinc-300">
                         <MusicNotes size={14} weight="fill" />
                       </div>
                     )}

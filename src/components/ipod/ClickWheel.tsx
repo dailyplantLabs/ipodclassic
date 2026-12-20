@@ -76,6 +76,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
   const accumulatedRef = useRef(0);
   const totalMovedRef = useRef(0);
   const wheelScrollAccumRef = useRef(0);
+  const wheelLastStepTimeRef = useRef(0);
+  const callbacksRef = useRef({
+    onScroll,
+    onAnyInteraction,
+    clickerEnabled,
+    hapticLevel,
+  });
+  callbacksRef.current = { onScroll, onAnyInteraction, clickerEnabled, hapticLevel };
 
   const longPressTimerRef = useRef<number | null>(null);
   const seekIntervalRef = useRef<number | null>(null);
@@ -214,18 +222,33 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
     draggingRef.current = false;
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    wheelScrollAccumRef.current += e.deltaY;
-    const threshold = 24;
-    if (Math.abs(wheelScrollAccumRef.current) >= threshold) {
-      const dir: 1 | -1 = wheelScrollAccumRef.current > 0 ? 1 : -1;
-      wheelScrollAccumRef.current = 0;
-      onAnyInteraction?.();
-      playWheelClick(clickerEnabled);
-      onScroll(dir);
-    }
-  };
+  // Native non-passive wheel listener to avoid Chrome passive listener console error
+  // and keep mouse wheel notches to 1 crisp step per detent
+  useEffect(() => {
+    const el = wheelRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const now = performance.now();
+      wheelScrollAccumRef.current += e.deltaY;
+      const threshold = 55;
+      if (Math.abs(wheelScrollAccumRef.current) >= threshold) {
+        if (now - wheelLastStepTimeRef.current < 55) {
+          wheelScrollAccumRef.current = 0;
+          return;
+        }
+        wheelLastStepTimeRef.current = now;
+        const dir: 1 | -1 = wheelScrollAccumRef.current > 0 ? 1 : -1;
+        wheelScrollAccumRef.current = 0;
+        const cb = callbacksRef.current;
+        cb.onAnyInteraction?.();
+        playWheelClick(cb.clickerEnabled);
+        cb.onScroll(dir);
+      }
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, []);
 
   const guardAction = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -256,7 +279,6 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
         className="relative flex h-[min(284px,74vw)] w-[min(284px,74vw)] touch-none items-center justify-center rounded-full md:h-[236px] md:w-[236px]"
         style={{
           background: style.ring,
@@ -270,6 +292,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           type="button"
           onPointerDown={() => startButtonHold('menu')}
           onPointerUp={clearHoldTimers}
+          onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onMenu)}
           className="absolute top-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full text-[14px] font-bold tracking-[0.11em] transition-transform active:scale-95 md:text-[13px]"
@@ -284,6 +307,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           type="button"
           onPointerDown={() => startButtonHold('next')}
           onPointerUp={clearHoldTimers}
+          onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onNext)}
           className="absolute top-1/2 right-[5%] flex h-[40%] w-[22%] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95"
@@ -298,6 +322,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           type="button"
           onPointerDown={() => startButtonHold('prev')}
           onPointerUp={clearHoldTimers}
+          onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onPrev)}
           className="absolute top-1/2 left-[5%] flex h-[40%] w-[22%] -translate-y-1/2 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95"
@@ -312,6 +337,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           type="button"
           onPointerDown={() => startButtonHold('play')}
           onPointerUp={clearHoldTimers}
+          onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onPlayPause)}
           className="absolute bottom-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center gap-0.5 rounded-full transition-transform active:scale-95"

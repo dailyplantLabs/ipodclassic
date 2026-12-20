@@ -115,10 +115,15 @@ export async function searchRadioDirect(query: string, limit = 15): Promise<Trac
             .filter(Boolean)
             .slice(0, 2)
             .join(', ') || 'Live Radio';
+        const cleanName = (st.name || 'Radio Station')
+          .replace(/^[\s\-_|*•·:]+/, '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 64);
         tracks.push({
           id: `radio_${uid.slice(0, 16)}`,
           service: 'radio',
-          title: (st.name || 'Radio Station').trim(),
+          title: cleanName || 'Radio Station',
           artist: st.country || 'Live Stream',
           album: tagLabel,
           duration: 0,

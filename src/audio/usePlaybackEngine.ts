@@ -14,6 +14,7 @@ interface YTPlayer {
   unMute: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
+  getPlayerState?: () => number;
   destroy: () => void;
 }
 
@@ -25,6 +26,7 @@ declare global {
         config: {
           height: string | number;
           width: string | number;
+          videoId?: string;
           playerVars?: Record<string, string | number>;
           events?: {
             onReady?: () => void;
@@ -113,6 +115,7 @@ export function usePlaybackEngine({
   onTrackBridgedRef.current = onTrackBridged;
 
   const ytPlayerRef = useRef<YTPlayer | null>(null);
+  const ytCreatingRef = useRef(false);
   const ytReadyRef = useRef(false);
   const pendingYtIdRef = useRef<string | null>(null);
   const activeYtIdRef = useRef<string | null>(null);
@@ -305,6 +308,7 @@ export function usePlaybackEngine({
       token: number,
       fallbackLabel?: string,
       isRetryPlain = false,
+      isYtAudioFallback = false,
     ) => {
       if (token !== activePlayTokenRef.current) return;
       const targetEl = useCorsEq ? corsAudioRef.current : plainAudioRef.current;
@@ -338,7 +342,7 @@ export function usePlaybackEngine({
         activeEngine: 'html-audio',
         isBuffering: true,
         isBridging: false,
-        usingFallbackAudio: Boolean(fallbackLabel),
+        usingFallbackAudio: isYtAudioFallback,
         bridgeLabel: fallbackLabel ?? prev.bridgeLabel,
         error: null,
       }));
@@ -356,7 +360,7 @@ export function usePlaybackEngine({
         if (token !== activePlayTokenRef.current) return;
         // If CORS-enabled radio play fails immediately, retry once on plain non-CORS element
         if (useCorsEq && !isRetryPlain && stateRef.current.currentTrack?.service === 'radio') {
-          startHtmlAudio(src, false, token, fallbackLabel, true);
+          startHtmlAudio(src, false, token, fallbackLabel, true, false);
           return;
         }
         const msg = err instanceof Error ? err.message : '오디오 재생에 실패했습니다.';
@@ -478,89 +482,112 @@ export function usePlaybackEngine({
     };
   }, [startHtmlAudio]);
 
-  // Initialize YouTube IFrame Player once
-  useEffect(() => {
-    let cancelled = false;
-    ensureYouTubeApi().then(() => {
-      if (cancelled || ytPlayerRef.current || !window.YT) return;
-      const hostEl = document.getElementById('yt-ipod-player');
-      if (!hostEl) return;
+  // Lazily initialize YouTube IFrame Player only when the first YouTube track is played
+  const ensureYtPlayer = useCallback(
+    (initialVideoId: string) => {
+      if (ytPlayerRef.current || ytCreatingRef.current) return;
+      ytCreatingRef.current = true;
+      pendingYtIdRef.current = initialVideoId;
 
-      ytPlayerRef.current = new window.YT.Player('yt-ipod-player', {
-        height: 180,
-        width: 320,
-        playerVars: {
-          autoplay: 0,
-          controls: 0,
-          disablekb: 1,
-          fs: 0,
-          modestbranding: 1,
-          playsinline: 1,
-          rel: 0,
-          origin: window.location.origin,
-        },
-        events: {
-          onReady: () => {
-            ytReadyRef.current = true;
-            applyVolume(settingsRef.current.volume);
-            if (pendingYtIdRef.current) {
-              const id = pendingYtIdRef.current;
-              pendingYtIdRef.current = null;
-              activeYtIdRef.current = id;
-              ytPlayerRef.current?.loadVideoById(id);
-            }
-          },
-          onStateChange: (event) => {
-            if (stateRef.current.activeEngine !== 'youtube-iframe') return;
-            const PS = window.YT?.PlayerState;
-            if (!PS) return;
-            if (event.data === PS.PLAYING) {
-              applyVolume(settingsRef.current.volume);
-              setState((prev) => ({
-                ...prev,
-                isPlaying: true,
-                isBuffering: false,
-                isBridging: false,
-                error: null,
-              }));
-            } else if (event.data === PS.PAUSED) {
-              setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
-            } else if (event.data === PS.BUFFERING) {
-              setState((prev) => ({ ...prev, isBuffering: true }));
-            } else if (event.data === PS.ENDED) {
-              if (settingsRef.current.repeat === 'one') {
-                ytPlayerRef.current?.seekTo(0, true);
-                ytPlayerRef.current?.playVideo();
-              } else {
-                playNextRef.current();
-              }
-            }
-          },
-          onError: () => {
-            if (stateRef.current.activeEngine !== 'youtube-iframe') return;
-            const fallbackId = activeYtIdRef.current;
-            if (fallbackId && backendOnlineRef.current) {
-              const token = activePlayTokenRef.current;
-              startHtmlAudio(`/api/yt-audio/${fallbackId}`, true, token, 'YT 오디오 폴백');
-            } else {
-              setState((prev) => ({
-                ...prev,
-                isPlaying: false,
-                isBuffering: false,
-                error: '이 영상은 외부 재생이 제한된 트랙입니다. 다른 곡을 선택해 주세요.',
-              }));
-            }
-          },
-        },
-      });
-    });
+      ensureYouTubeApi()
+        .then(() => {
+          if (ytPlayerRef.current || !window.YT) {
+            ytCreatingRef.current = false;
+            return;
+          }
+          const hostEl = document.getElementById('yt-ipod-player');
+          if (!hostEl) {
+            ytCreatingRef.current = false;
+            return;
+          }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [applyVolume, startHtmlAudio]);
+          ytPlayerRef.current = new window.YT.Player('yt-ipod-player', {
+            height: 180,
+            width: 320,
+            videoId: initialVideoId,
+            playerVars: {
+              autoplay: 1,
+              controls: 0,
+              disablekb: 1,
+              fs: 0,
+              modestbranding: 1,
+              playsinline: 1,
+              rel: 0,
+              origin: window.location.origin,
+            },
+            events: {
+              onReady: () => {
+                ytCreatingRef.current = false;
+                ytReadyRef.current = true;
+                applyVolume(settingsRef.current.volume);
+                const targetId = pendingYtIdRef.current;
+                pendingYtIdRef.current = null;
+                if (targetId && stateRef.current.activeEngine === 'youtube-iframe') {
+                  activeYtIdRef.current = targetId;
+                  if (targetId === initialVideoId) {
+                    ytPlayerRef.current?.playVideo();
+                  } else {
+                    ytPlayerRef.current?.loadVideoById(targetId);
+                  }
+                }
+              },
+              onStateChange: (event) => {
+                if (stateRef.current.activeEngine !== 'youtube-iframe') return;
+                const PS = window.YT?.PlayerState;
+                if (!PS) return;
+                if (event.data === PS.PLAYING) {
+                  applyVolume(settingsRef.current.volume);
+                  setState((prev) => ({
+                    ...prev,
+                    isPlaying: true,
+                    isBuffering: false,
+                    isBridging: false,
+                    error: null,
+                  }));
+                } else if (event.data === PS.PAUSED) {
+                  setState((prev) => ({ ...prev, isPlaying: false, isBuffering: false }));
+                } else if (event.data === PS.BUFFERING) {
+                  setState((prev) => ({ ...prev, isBuffering: true }));
+                } else if (event.data === PS.ENDED) {
+                  if (settingsRef.current.repeat === 'one') {
+                    ytPlayerRef.current?.seekTo(0, true);
+                    ytPlayerRef.current?.playVideo();
+                  } else {
+                    playNextRef.current();
+                  }
+                }
+              },
+              onError: () => {
+                if (stateRef.current.activeEngine !== 'youtube-iframe') return;
+                const fallbackId = activeYtIdRef.current;
+                if (fallbackId && backendOnlineRef.current) {
+                  const token = activePlayTokenRef.current;
+                  const label =
+                    settingsRef.current.language === 'ko' ? 'YT 오디오 폴백' : 'YT Audio Fallback';
+                  startHtmlAudio(`/api/yt-audio/${fallbackId}`, true, token, label, false, true);
+                } else {
+                  setState((prev) => ({
+                    ...prev,
+                    isPlaying: false,
+                    isBuffering: false,
+                    error:
+                      settingsRef.current.language === 'ko'
+                        ? '이 영상은 외부 재생이 제한된 트랙입니다. 다른 곡을 선택해 주세요.'
+                        : 'This video is restricted from embedded playback. Please pick another track.',
+                  }));
+                }
+              },
+            },
+          });
+        })
+        .catch(() => {
+          ytCreatingRef.current = false;
+        });
+    },
+    [applyVolume, startHtmlAudio],
+  );
 
-  // Poll YouTube IFrame time while active
+  // Poll YouTube IFrame time while active (handles 24/7 live streams & clears stuck buffering)
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (stateRef.current.activeEngine !== 'youtube-iframe') return;
@@ -569,11 +596,29 @@ export function usePlaybackEngine({
       try {
         const cur = p.getCurrentTime() || 0;
         const dur = p.getDuration() || 0;
-        setState((prev) => ({
-          ...prev,
-          currentTime: cur,
-          duration: dur > 0 ? dur : prev.currentTrack?.duration || 0,
-        }));
+        const pState = p.getPlayerState?.();
+        setState((prev) => {
+          const isLive =
+            prev.currentTrack?.service === 'youtube' &&
+            (prev.currentTrack.duration === 0 || dur > 43200 || cur > 43200);
+          const nextTime = isLive ? 0 : cur;
+          const nextDur = isLive ? 0 : dur > 0 ? dur : prev.currentTrack?.duration || 0;
+          const shouldClearBuf =
+            prev.isBuffering && (pState === 1 || (!isLive && cur > prev.currentTime + 0.05) || cur > 0);
+          if (
+            !shouldClearBuf &&
+            Math.abs(nextTime - prev.currentTime) < 0.05 &&
+            nextDur === prev.duration
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            currentTime: nextTime,
+            duration: nextDur,
+            isBuffering: shouldClearBuf ? false : prev.isBuffering,
+          };
+        });
       } catch {
         // ignore
       }
@@ -604,14 +649,17 @@ export function usePlaybackEngine({
           ytPlayerRef.current.loadVideoById(videoId);
         } catch {
           if (backendOnlineRef.current) {
-            startHtmlAudio(`/api/yt-audio/${videoId}`, true, token, 'YT 오디오 폴백');
+            const label =
+              settingsRef.current.language === 'ko' ? 'YT 오디오 폴백' : 'YT Audio Fallback';
+            startHtmlAudio(`/api/yt-audio/${videoId}`, true, token, label, false, true);
           }
         }
       } else {
         pendingYtIdRef.current = videoId;
+        ensureYtPlayer(videoId);
       }
     },
-    [applyVolume, startHtmlAudio],
+    [applyVolume, ensureYtPlayer, startHtmlAudio],
   );
 
   const playTrackInternal = useCallback(
@@ -701,7 +749,8 @@ export function usePlaybackEngine({
         } catch {
           if (token !== activePlayTokenRef.current) return;
           if (track.previewUrl) {
-            await startHtmlAudio(track.previewUrl, true, token, '30초 미리듣기');
+            const label = settingsRef.current.language === 'ko' ? '30초 미리듣기' : '30s Preview';
+            await startHtmlAudio(track.previewUrl, true, token, label, false, false);
             return;
           }
           setState((prev) => ({
@@ -716,7 +765,8 @@ export function usePlaybackEngine({
 
       // Apple Music / Spotify 30s official preview (verified ACAO: * — real GainNode volume on iOS!)
       if (track.previewUrl) {
-        await startHtmlAudio(track.previewUrl, true, token, '30초 미리듣기');
+        const label = settingsRef.current.language === 'ko' ? '30초 미리듣기' : '30s Preview';
+        await startHtmlAudio(track.previewUrl, true, token, label, false, false);
         return;
       }
 

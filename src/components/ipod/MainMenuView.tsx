@@ -33,15 +33,26 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   theme,
   onItemClick,
 }) => {
+  const menuListRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const [slideIdx, setSlideIdx] = useState(0);
+  const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: 'nearest' });
-  }, [selectedIndex]);
+    const container = menuListRef.current;
+    const el = activeRef.current;
+    if (!container || !el) return;
+    const elTop = el.offsetTop;
+    const elBottom = elTop + el.offsetHeight;
+    if (elTop < container.scrollTop) {
+      container.scrollTop = elTop;
+    } else if (elBottom > container.scrollTop + container.clientHeight) {
+      container.scrollTop = elBottom - container.clientHeight;
+    }
+  }, [selectedIndex, items.length]);
 
   const activeItem = items[selectedIndex] || items[0];
-  const sampleArt = tracks.filter((tr) => tr.artwork).slice(0, 8);
+  const sampleArt = tracks.filter((tr) => tr.artwork && !brokenArts[tr.artwork]).slice(0, 8);
 
   // Authentic 6th-gen split-screen album slideshow
   useEffect(() => {
@@ -58,11 +69,14 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
       return (
         <div className="flex h-full flex-col items-center justify-center p-2.5 text-center">
           <div className="relative mb-2 h-[104px] w-[104px] overflow-hidden rounded-[4px] border border-zinc-300 shadow-md">
-            {currentTrack.artwork ? (
+            {currentTrack.artwork && !brokenArts[currentTrack.artwork] ? (
               <img
                 src={currentTrack.artwork}
                 alt={currentTrack.title}
                 className="h-full w-full object-cover"
+                onError={() =>
+                  setBrokenArts((prev) => ({ ...prev, [currentTrack.artwork]: true }))
+                }
               />
             ) : (
               <div className="flex h-full w-full items-center justify-center bg-zinc-800 text-[10px] text-zinc-300">
@@ -90,6 +104,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
                   src={tr.artwork}
                   alt={tr.title}
                   className="absolute h-[66px] w-[66px] rounded-[2px] border border-white/20 object-cover shadow-lg"
+                  onError={() => setBrokenArts((prev) => ({ ...prev, [tr.artwork]: true }))}
                   style={{
                     transform:
                       offset === 0
@@ -184,7 +199,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   return (
     <div className="flex h-full w-full bg-white text-zinc-900">
       {/* Left 50%: Scrollable menu */}
-      <div className="ipod-scroll h-full w-1/2 overflow-y-auto border-r border-zinc-300 bg-white">
+      <div ref={menuListRef} className="ipod-scroll h-full w-1/2 overflow-x-hidden overflow-y-auto border-r border-zinc-300 bg-white">
         {items.map((item, idx) => {
           const isSelected = idx === selectedIndex;
           return (

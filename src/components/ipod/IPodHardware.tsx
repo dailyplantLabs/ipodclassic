@@ -18,6 +18,8 @@ interface IPodHardwareProps {
   isSleeping?: boolean;
   isBacklightDimmed?: boolean;
   showMobileHubButton?: boolean;
+  hubButtonLabel?: string;
+  lcdToast?: string | null;
   onScroll: (dir: 1 | -1) => void;
   onMenu: () => void;
   onMenuLongPress?: () => void;
@@ -47,6 +49,8 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
   isSleeping = false,
   isBacklightDimmed = false,
   showMobileHubButton = false,
+  hubButtonLabel = 'Service Hub',
+  lcdToast = null,
   onScroll,
   onMenu,
   onMenuLongPress,
@@ -89,7 +93,16 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
               batteryLevel={batteryLevel}
               batteryCharging={batteryCharging}
             />
-            <div className="relative flex-1 overflow-hidden">{children}</div>
+            <div className="relative flex-1 overflow-clip">
+              {children}
+              {lcdToast && (
+                <div className="pointer-events-none absolute inset-x-3 bottom-3 z-20 flex justify-center">
+                  <div className="rounded-md border border-white/20 bg-black/82 px-3 py-1.5 text-center text-[10.5px] font-bold text-white shadow-lg">
+                    {lcdToast}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Unlit transreflective backlight-off tint overlay */}
             <div
@@ -147,7 +160,7 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
                   />
                 ))}
               </span>
-              <span>스트리밍 허브</span>
+              <span>{hubButtonLabel}</span>
             </button>
           </div>
         )}
