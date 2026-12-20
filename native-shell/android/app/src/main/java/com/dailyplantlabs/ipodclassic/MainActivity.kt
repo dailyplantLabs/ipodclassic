@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,17 +18,23 @@ import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.text.InputType
+import android.util.Base64
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -63,6 +70,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
@@ -141,6 +149,51 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingShortcutName: String = ""
     private var pendingShortcutUrl: String = ""
+
+    private var mediaSessionManager: MediaSessionManager? = null
+    private var sessionsListenerRegistered = false
+    private var externalListenerReceiverRegistered = false
+    private var activeExternalController: MediaController? = null
+    private var lastArtCacheKey = ""
+    private var lastArtBase64 = ""
+    private var lastExternalPayload = ""
+
+    private val externalProgressRunnable = object : Runnable {
+        override fun run() {
+            if (activityDestroyed || !isUiInForeground()) return
+            val ctrl = activeExternalController
+            val state = ctrl?.playbackState?.state
+            if (ctrl != null && (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING)) {
+                pushExternalMediaState(force = false)
+                mainHandler.postDelayed(this, 1000L)
+            }
+        }
+    }
+
+    private val externalControllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            pushExternalMediaState(force = true)
+        }
+
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            pushExternalMediaState(force = true)
+        }
+
+        override fun onSessionDestroyed() {
+            refreshExternalSessions()
+        }
+    }
+
+    private val activeSessionsListener =
+        MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
+            handleActiveSessionsChanged(controllers)
+        }
+
+    private val externalListenerChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            startExternalMediaMonitoring()
+        }
+    }
 
     private val pickNotifImageLauncher = registerForActivityResult(
         ActivityResultContracts.GetContent()
@@ -253,11 +306,19 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         mediaReceiverRegistered = true
+        ContextCompat.registerReceiver(
+            this,
+            externalListenerChangedReceiver,
+            IntentFilter(ExternalMediaListenerService.listenerChangedAction(this)),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        externalListenerReceiverRegistered = true
         contentResolver.registerContentObserver(
             Settings.System.CONTENT_URI,
             true,
             volumeObserver
         )
+        startExternalMediaMonitoring()
 
         // Request notification permission once on Android 13+ so lock-screen controls appear
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -326,6 +387,8 @@ class MainActivity : AppCompatActivity() {
                     if (isBridgeAllowed(currentMainUrl)) {
                         pushVolumeEvent()
                         pushBatteryEvent(null)
+                        pushExternalMediaAccessEvent()
+                        pushExternalMediaState(force = true)
                     }
                 }
 
@@ -486,6 +549,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(externalProgressRunnable)
         try {
             CookieManager.getInstance().flush()
         } catch (_: Exception) {
@@ -498,6 +562,8 @@ class MainActivity : AppCompatActivity() {
         applyImmersiveMode()
         webView.onResume()
         webView.resumeTimers()
+        startExternalMediaMonitoring()
+        pushExternalMediaState(force = true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -510,6 +576,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         activityDestroyed = true
         mainHandler.removeCallbacks(playbackApplyRunnable)
+        stopExternalMediaMonitoring()
         switcherDialog?.dismiss()
         abandonAudioFocus()
         MediaPlaybackService.stop(this)
@@ -523,6 +590,13 @@ class MainActivity : AppCompatActivity() {
             } catch (_: IllegalArgumentException) {
             }
             mediaReceiverRegistered = false
+        }
+        if (externalListenerReceiverRegistered) {
+            try {
+                unregisterReceiver(externalListenerChangedReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            externalListenerReceiverRegistered = false
         }
         contentResolver.unregisterContentObserver(volumeObserver)
         webView.keepAliveInBackground = false
@@ -648,6 +722,8 @@ class MainActivity : AppCompatActivity() {
         if (allowed) {
             pushVolumeEvent()
             pushBatteryEvent(null)
+            pushExternalMediaAccessEvent()
+            pushExternalMediaState(force = true)
         }
     }
 
@@ -928,6 +1004,54 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(addShortcutBtn)
 
+        // External Music App Hybrid Remote-Control section
+        val extGranted = ExternalMediaListenerService.isPermissionGranted(this)
+        container.addView(TextView(this).apply {
+            text = "외부 음악 앱 연동 (리모컨 모드)"
+            typeface = Typeface.DEFAULT_BOLD
+            textSize = 13f
+            setPadding(0, dp(10), 0, dp(2))
+        })
+        container.addView(TextView(this).apply {
+            text = if (extGranted) "알림 접근 권한: 허용됨 ✅ (백그라운드 음악 앱 자동 연동)" else "알림 접근 권한: 권한 필요 (YouTube Music, Spotify, 멜론 등 제어)"
+            textSize = 11f
+            setTextColor(if (extGranted) Color.parseColor("#047857") else Color.parseColor("#b45309"))
+            setPadding(0, 0, 0, dp(4))
+        })
+        val extPermBtn = Button(this).apply {
+            text = if (extGranted) "알림 접근 권한 다시 보기" else "알림 접근 권한 설정"
+            textSize = 12f
+            setOnClickListener {
+                switcherDialog?.dismiss()
+                openNotificationListenerSettingsInternal()
+            }
+        }
+        container.addView(extPermBtn)
+
+        val quickApps = listOf(
+            "YouTube Music" to "com.google.android.apps.youtube.music",
+            "Spotify" to "com.spotify.music",
+            "멜론" to "com.iloen.melon"
+        ).filter { (_, pkg) -> packageManager.getLaunchIntentForPackage(pkg) != null }
+        if (quickApps.isNotEmpty()) {
+            val quickAppRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            for ((label, pkg) in quickApps) {
+                quickAppRow.addView(Button(this).apply {
+                    text = label
+                    textSize = 11f
+                    isAllCaps = false
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        switcherDialog?.dismiss()
+                        launchMusicAppInternal(pkg)
+                    }
+                })
+            }
+            container.addView(quickAppRow)
+        }
+
         // Bookmark header & add button
         val bmHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1062,6 +1186,220 @@ class MainActivity : AppCompatActivity() {
         safeEvalJs(js)
     }
 
+    private fun startExternalMediaMonitoring() {
+        val granted = ExternalMediaListenerService.isPermissionGranted(this)
+        pushExternalMediaAccessEvent()
+        if (!granted) {
+            stopExternalMediaMonitoring()
+            return
+        }
+        try {
+            val msm = mediaSessionManager
+                ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager).also {
+                    mediaSessionManager = it
+                }
+            val component = ComponentName(this, ExternalMediaListenerService::class.java)
+            if (!sessionsListenerRegistered) {
+                msm.addOnActiveSessionsChangedListener(activeSessionsListener, component, mainHandler)
+                sessionsListenerRegistered = true
+            }
+            handleActiveSessionsChanged(msm.getActiveSessions(component))
+        } catch (_: SecurityException) {
+            sessionsListenerRegistered = false
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun refreshExternalSessions() {
+        if (!ExternalMediaListenerService.isPermissionGranted(this)) return
+        try {
+            val msm = mediaSessionManager ?: return
+            val component = ComponentName(this, ExternalMediaListenerService::class.java)
+            handleActiveSessionsChanged(msm.getActiveSessions(component))
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopExternalMediaMonitoring() {
+        mainHandler.removeCallbacks(externalProgressRunnable)
+        try {
+            activeExternalController?.unregisterCallback(externalControllerCallback)
+        } catch (_: Exception) {
+        }
+        activeExternalController = null
+        if (sessionsListenerRegistered) {
+            try {
+                mediaSessionManager?.removeOnActiveSessionsChangedListener(activeSessionsListener)
+            } catch (_: Exception) {
+            }
+            sessionsListenerRegistered = false
+        }
+        lastExternalPayload = ""
+    }
+
+    private fun handleActiveSessionsChanged(controllers: List<MediaController>?) {
+        val external = controllers.orEmpty().filter { it.packageName != packageName }
+        val picked = external.firstOrNull { ctrl ->
+            val st = ctrl.playbackState?.state
+            st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        } ?: external.firstOrNull { ctrl ->
+            !ctrl.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        }
+
+        if (picked?.sessionToken != activeExternalController?.sessionToken) {
+            try {
+                activeExternalController?.unregisterCallback(externalControllerCallback)
+            } catch (_: Exception) {
+            }
+            activeExternalController = picked
+            if (picked != null) {
+                try {
+                    picked.registerCallback(externalControllerCallback, mainHandler)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        pushExternalMediaState(force = true)
+    }
+
+    private fun encodeAlbumArt(meta: MediaMetadata?, cacheKey: String): String {
+        if (meta == null) return ""
+        if (cacheKey == lastArtCacheKey && lastArtBase64.isNotEmpty()) {
+            return lastArtBase64
+        }
+        val bmp = try {
+            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        } catch (_: Exception) {
+            null
+        } ?: return ""
+        return try {
+            val size = minOf(bmp.width, bmp.height).coerceAtLeast(1)
+            val left = (bmp.width - size) / 2
+            val top = (bmp.height - size) / 2
+            val square = Bitmap.createBitmap(bmp, left, top, size, size)
+            val scaled = Bitmap.createScaledBitmap(square, 160, 160, true)
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 75, baos)
+            if (square != bmp && square != scaled) square.recycle()
+            if (scaled != bmp) scaled.recycle()
+            val b64 = "data:image/jpeg;base64," + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            lastArtCacheKey = cacheKey
+            lastArtBase64 = b64
+            b64
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun resolveAppLabel(pkg: String): String {
+        return try {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            packageManager.getApplicationLabel(info).toString()
+        } catch (_: Exception) {
+            pkg
+        }
+    }
+
+    private fun pushExternalMediaAccessEvent() {
+        if (!isBridgeAllowed(currentMainUrl)) return
+        val granted = ExternalMediaListenerService.isPermissionGranted(this)
+        safeEvalJs("window.__IPOD_NATIVE_EVENT__?.({type:'externalMediaAccess',granted:$granted});")
+    }
+
+    private fun pushExternalMediaState(force: Boolean) {
+        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        val ctrl = activeExternalController
+        mainHandler.removeCallbacks(externalProgressRunnable)
+
+        val payloadObj = JSONObject()
+        payloadObj.put("type", "externalMedia")
+
+        if (ctrl == null) {
+            payloadObj.put("active", false)
+            payloadObj.put("playing", false)
+            payloadObj.put("title", "")
+            payloadObj.put("artist", "")
+            payloadObj.put("album", "")
+            payloadObj.put("artwork", "")
+            payloadObj.put("position", 0.0)
+            payloadObj.put("duration", 0.0)
+            payloadObj.put("sourceApp", "")
+            payloadObj.put("packageName", "")
+        } else {
+            val meta = ctrl.metadata
+            val pb = ctrl.playbackState
+            val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+                ?: ""
+            val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+                ?: ""
+            val album = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
+            val durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+            val state = pb?.state ?: PlaybackState.STATE_NONE
+            val isPlaying = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+            var posMs = pb?.position ?: 0L
+            if (state == PlaybackState.STATE_PLAYING && pb != null && pb.lastPositionUpdateTime > 0L) {
+                val delta = (SystemClock.elapsedRealtime() - pb.lastPositionUpdateTime).coerceAtLeast(0L)
+                posMs += (delta * pb.playbackSpeed).toLong()
+            }
+            if (durationMs > 0L) {
+                posMs = posMs.coerceIn(0L, durationMs)
+            } else {
+                posMs = posMs.coerceAtLeast(0L)
+            }
+            val pkg = ctrl.packageName ?: ""
+            val active = title.isNotBlank() && state != PlaybackState.STATE_NONE && state != PlaybackState.STATE_STOPPED
+            val artKey = "$pkg|$title|$artist|$album"
+            val artwork = if (active) encodeAlbumArt(meta, artKey) else ""
+
+            payloadObj.put("active", active)
+            payloadObj.put("playing", isPlaying)
+            payloadObj.put("title", title)
+            payloadObj.put("artist", artist)
+            payloadObj.put("album", album)
+            payloadObj.put("artwork", artwork)
+            payloadObj.put("position", posMs / 1000.0)
+            payloadObj.put("duration", (durationMs.coerceAtLeast(0L)) / 1000.0)
+            payloadObj.put("sourceApp", if (pkg.isNotEmpty()) resolveAppLabel(pkg) else "")
+            payloadObj.put("packageName", pkg)
+
+            if (active && isPlaying && isUiInForeground()) {
+                mainHandler.postDelayed(externalProgressRunnable, 1000L)
+            }
+        }
+
+        val json = payloadObj.toString()
+        if (!force && json == lastExternalPayload) return
+        lastExternalPayload = json
+        safeEvalJs("window.__IPOD_NATIVE_EVENT__?.($json);")
+    }
+
+    private fun openNotificationListenerSettingsInternal() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, "설정 화면을 열 수 없습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun launchMusicAppInternal(pkg: String) {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage(pkg)
+            if (intent != null) {
+                startActivity(intent)
+            } else {
+                Toast.makeText(this, "앱이 설치되어 있지 않습니다 ($pkg)", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "앱을 실행할 수 없습니다", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     inner class AndroidBridge {
         @JavascriptInterface
         fun setSystemVolume(level: Float) {
@@ -1130,6 +1468,52 @@ class MainActivity : AppCompatActivity() {
             if (!isBridgeAllowed(currentMainUrl)) return
             pushVolumeEvent()
             pushBatteryEvent(null)
+            pushExternalMediaAccessEvent()
+            pushExternalMediaState(force = true)
+        }
+
+        @JavascriptInterface
+        fun externalMediaControl(action: String, seekMs: Long) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post {
+                val ctrl = activeExternalController ?: return@post
+                val controls = ctrl.transportControls ?: return@post
+                try {
+                    when (action) {
+                        "play" -> controls.play()
+                        "pause" -> controls.pause()
+                        "toggle" -> {
+                            if (ctrl.playbackState?.state == PlaybackState.STATE_PLAYING) {
+                                controls.pause()
+                            } else {
+                                controls.play()
+                            }
+                        }
+                        "next" -> controls.skipToNext()
+                        "prev" -> controls.skipToPrevious()
+                        "seek" -> controls.seekTo(seekMs.coerceAtLeast(0L))
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun hasNotificationListenerAccess(): Boolean {
+            if (!isBridgeAllowed(currentMainUrl)) return false
+            return ExternalMediaListenerService.isPermissionGranted(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun openNotificationListenerSettings() {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post { openNotificationListenerSettingsInternal() }
+        }
+
+        @JavascriptInterface
+        fun launchMusicApp(pkg: String) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post { launchMusicAppInternal(pkg) }
         }
 
         @JavascriptInterface

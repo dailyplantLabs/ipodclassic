@@ -15,6 +15,9 @@ interface MainMenuViewProps {
   tracks: Track[];
   currentTrack: Track | null;
   theme: IPodTheme;
+  youtubeUser?: string | null;
+  spotifyUser?: string | null;
+  externalSourceApp?: string | null;
   onItemClick: (index: number) => void;
 }
 
@@ -31,6 +34,9 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   tracks,
   currentTrack,
   theme,
+  youtubeUser,
+  spotifyUser,
+  externalSourceApp,
   onItemClick,
 }) => {
   const menuListRef = useRef<HTMLDivElement>(null);
@@ -88,6 +94,11 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
             {currentTrack.title}
           </p>
           <p className="w-full truncate text-[10px] text-zinc-500">{currentTrack.artist}</p>
+          {externalSourceApp && (
+            <span className="mt-1 max-w-full truncate rounded-full bg-emerald-600 px-2 py-[1px] text-[8.5px] font-bold text-white">
+              {externalSourceApp}
+            </span>
+          )}
         </div>
       );
     }
@@ -123,19 +134,41 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
     if (mode === 'services') {
       const list: StreamingService[] = ['youtube', 'spotify', 'soundcloud', 'apple', 'radio'];
       return (
-        <div className="flex h-full flex-col justify-center gap-1.5 bg-gradient-to-br from-zinc-100 to-zinc-200 px-3">
-          {list.map((svc) => (
-            <div
-              key={svc}
-              className="flex items-center justify-between rounded-[4px] bg-white/90 px-2 py-1 shadow-xs"
-            >
-              <span className="text-[10px] font-bold text-zinc-800">{SERVICE_META[svc].label}</span>
-              <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: SERVICE_META[svc].color }}
-              />
-            </div>
-          ))}
+        <div className="flex h-full flex-col justify-center gap-1.5 bg-gradient-to-br from-zinc-100 to-zinc-200 px-2.5">
+          {list.map((svc) => {
+            const count = tracks.filter((tr) => tr.service === svc).length;
+            const linkedUser =
+              svc === 'youtube' ? youtubeUser : svc === 'spotify' ? spotifyUser : null;
+            return (
+              <div
+                key={svc}
+                className="flex flex-col rounded-[4px] bg-white/90 px-2 py-1 shadow-xs"
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="truncate text-[9.5px] font-bold text-zinc-800">
+                    {SERVICE_META[svc].label}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="text-[8.5px] font-semibold tabular-nums text-zinc-500">
+                      {count}
+                    </span>
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: SERVICE_META[svc].color }}
+                    />
+                  </div>
+                </div>
+                {linkedUser && (
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                    <span className="truncate text-[8.5px] font-semibold text-emerald-700">
+                      {linkedUser}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       );
     }

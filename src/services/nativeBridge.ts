@@ -3,10 +3,25 @@ import type { HapticKind } from '../audio/haptics';
 
 export type NativePlatform = 'ios' | 'android' | 'web';
 
+export interface ExternalMediaState {
+  active: boolean;
+  playing: boolean;
+  title: string;
+  artist: string;
+  album: string;
+  artwork: string;
+  position: number;
+  duration: number;
+  sourceApp: string;
+  packageName: string;
+}
+
 export type NativeEvent =
   | { type: 'volume'; level: number }
   | { type: 'battery'; level: number; charging: boolean }
-  | { type: 'mediaAction'; action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' };
+  | { type: 'mediaAction'; action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' }
+  | ({ type: 'externalMedia' } & ExternalMediaState)
+  | { type: 'externalMediaAccess'; granted: boolean };
 
 interface AndroidBridge {
   setSystemVolume: (level: number) => void;
@@ -15,6 +30,10 @@ interface AndroidBridge {
   requestSync: () => void;
   openSiteSwitcher?: () => void;
   setPlaybackState?: (isPlaying: boolean, title: string, artist: string, album: string) => void;
+  externalMediaControl?: (action: string, seekMs: number) => void;
+  hasNotificationListenerAccess?: () => boolean;
+  openNotificationListenerSettings?: () => void;
+  launchMusicApp?: (pkg: string) => void;
 }
 
 declare global {
@@ -180,6 +199,49 @@ export const nativeBridge = {
           info.album,
         );
       }
+    } catch {
+      // ignore
+    }
+  },
+
+  externalMediaControl(
+    action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' | 'seek',
+    seekMs = 0,
+  ): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      if (window.IPodAndroidBridge?.externalMediaControl) {
+        window.IPodAndroidBridge.externalMediaControl(action, Math.max(0, Math.round(seekMs)));
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  },
+
+  hasNotificationListenerAccess(): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      return Boolean(window.IPodAndroidBridge?.hasNotificationListenerAccess?.());
+    } catch {
+      return false;
+    }
+  },
+
+  openNotificationListenerSettings(): void {
+    if (getPlatform() !== 'android') return;
+    try {
+      window.IPodAndroidBridge?.openNotificationListenerSettings?.();
+    } catch {
+      // ignore
+    }
+  },
+
+  launchMusicApp(pkg: string): void {
+    if (getPlatform() !== 'android') return;
+    try {
+      window.IPodAndroidBridge?.launchMusicApp?.(pkg);
     } catch {
       // ignore
     }

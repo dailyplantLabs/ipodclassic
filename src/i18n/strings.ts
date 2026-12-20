@@ -138,6 +138,9 @@ const dict = {
     aboutApiBridge: 'API 브릿지',
     aboutServices: '서비스',
     charging: '충전 중',
+    externalMediaLink: '외부 음악 앱 연동',
+    permissionNeeded: '권한 필요',
+    externalModeBadge: '외부 앱',
   },
   en: {
     ipod: 'iPod',
@@ -233,6 +236,9 @@ const dict = {
     aboutApiBridge: 'API Bridge',
     aboutServices: 'Services',
     charging: 'Charging',
+    externalMediaLink: 'External Music Apps',
+    permissionNeeded: 'Grant Access',
+    externalModeBadge: 'External',
   },
 } as const;
 

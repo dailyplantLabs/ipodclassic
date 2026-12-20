@@ -8,6 +8,7 @@ import type {
   IPodSettings,
   IPodTheme,
   MenuScreen,
+  PlaybackState,
   Playlist,
   RepeatMode,
   ServiceConnectionState,
@@ -26,7 +27,7 @@ import {
 } from './i18n/strings';
 import { triggerHaptic } from './audio/haptics';
 import { useBatteryStatus } from './hooks/useBatteryStatus';
-import { nativeBridge } from './services/nativeBridge';
+import { nativeBridge, type ExternalMediaState } from './services/nativeBridge';
 import { usePlaybackEngine } from './audio/usePlaybackEngine';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
@@ -277,6 +278,10 @@ export function App() {
 
   // Service connection state
   const [backendChecked, setBackendChecked] = useState(false);
+  const [externalMedia, setExternalMedia] = useState<ExternalMediaState | null>(null);
+  const [externalMediaAccess, setExternalMediaAccess] = useState<boolean>(() =>
+    nativeBridge.hasNotificationListenerAccess(),
+  );
   const [youtubeApiKey, setYoutubeApiKey] = useState<string>(() => getSavedYouTubeApiKey());
   const [connection, setConnection] = useState<ServiceConnectionState>(() => {
     const saved = getSavedSpotifyAuth();
@@ -354,6 +359,21 @@ export function App() {
         } else if (event.action === 'prev') {
           h.playPrev();
         }
+      } else if (event.type === 'externalMedia') {
+        setExternalMedia({
+          active: event.active,
+          playing: event.playing,
+          title: event.title,
+          artist: event.artist,
+          album: event.album,
+          artwork: event.artwork,
+          position: event.position,
+          duration: event.duration,
+          sourceApp: event.sourceApp,
+          packageName: event.packageName,
+        });
+      } else if (event.type === 'externalMediaAccess') {
+        setExternalMediaAccess(event.granted);
       }
     });
     if (nativeBridge.isNative()) {
@@ -484,6 +504,84 @@ export function App() {
     playNext,
     playPrev,
   };
+
+  // Hybrid External Music App Remote Mode (Android NotificationListenerService + MediaSession)
+  const useExternalMode = Boolean(externalMedia?.active && !playback.isPlaying);
+
+  const displayPlayback = useMemo<PlaybackState>(() => {
+    if (!useExternalMode || !externalMedia) return playback;
+    const pkg = (externalMedia.packageName || '').toLowerCase();
+    const mappedService: StreamingService = pkg.includes('youtube')
+      ? 'youtube'
+      : pkg.includes('spotify')
+        ? 'spotify'
+        : pkg.includes('apple')
+          ? 'apple'
+          : pkg.includes('soundcloud')
+            ? 'soundcloud'
+            : externalMedia.duration > 0
+              ? 'local'
+              : 'radio';
+    const extTrack: Track = {
+      id: `ext_${externalMedia.packageName || 'app'}`,
+      service: mappedService,
+      title: externalMedia.title || externalMedia.sourceApp || strings.nowPlaying,
+      artist: externalMedia.artist || externalMedia.sourceApp || '',
+      album: externalMedia.album || '',
+      duration: externalMedia.duration || 0,
+      artwork: externalMedia.artwork || '',
+      sourceId: externalMedia.packageName || 'external',
+    };
+    return {
+      currentTrack: extTrack,
+      queue: [extTrack],
+      queueIndex: 0,
+      isPlaying: externalMedia.playing,
+      isBuffering: false,
+      isBridging: false,
+      bridgeLabel: `${externalMedia.sourceApp || strings.externalModeBadge} · ${strings.externalModeBadge}`,
+      currentTime: externalMedia.position || 0,
+      duration: externalMedia.duration || 0,
+      error: null,
+      activeEngine: 'none',
+      usingFallbackAudio: false,
+    };
+  }, [externalMedia, playback, strings.externalModeBadge, strings.nowPlaying, useExternalMode]);
+
+  const handleTransportPlayPause = useCallback(() => {
+    if (useExternalMode) {
+      nativeBridge.externalMediaControl('toggle');
+      return;
+    }
+    togglePlayPause();
+  }, [togglePlayPause, useExternalMode]);
+
+  const handleTransportNext = useCallback(() => {
+    if (useExternalMode) {
+      nativeBridge.externalMediaControl('next');
+      return;
+    }
+    playNext();
+  }, [playNext, useExternalMode]);
+
+  const handleTransportPrev = useCallback(() => {
+    if (useExternalMode) {
+      nativeBridge.externalMediaControl('prev');
+      return;
+    }
+    playPrev();
+  }, [playPrev, useExternalMode]);
+
+  const handleTransportSeek = useCallback(
+    (seconds: number) => {
+      if (useExternalMode) {
+        nativeBridge.externalMediaControl('seek', seconds * 1000);
+        return;
+      }
+      seekTo(seconds);
+    },
+    [seekTo, useExternalMode],
+  );
 
   // Notify native Android/iOS shell for foreground background-audio service & lock-screen metadata
   useEffect(() => {
@@ -1023,11 +1121,11 @@ export function App() {
       { id: 'shuffle', label: strings.shuffleSongs, preview: 'shuffle' },
       { id: 'settings', label: strings.settings, preview: 'settings' },
     ];
-    if (playback.currentTrack) {
+    if (displayPlayback.currentTrack) {
       items.push({ id: 'now-playing', label: strings.nowPlaying, preview: 'now-playing' });
     }
     return items;
-  }, [playback.currentTrack, strings]);
+  }, [displayPlayback.currentTrack, strings]);
 
   // Dynamic Cover Flow albums depending on active screen filter (all / search / specific streaming service)
   const activeCoverFlowAlbums = useMemo<CoverFlowAlbum[]>(() => {
@@ -1160,11 +1258,17 @@ export function App() {
         },
         ...svcs.map((svc) => {
           const count = allTracks.filter((tr) => tr.service === svc).length;
+          const linkedUser =
+            svc === 'youtube'
+              ? connection.youtubeUser
+              : svc === 'spotify'
+                ? connection.spotifyUser
+                : null;
           return {
             id: svc,
             label: SERVICE_META[svc].label,
             service: svc,
-            subValue: `${count} ${strings.tracks}`,
+            subValue: linkedUser ? `● ${linkedUser} (${count})` : `${count} ${strings.tracks}`,
             hasArrow: true,
           };
         }),
@@ -1223,6 +1327,16 @@ export function App() {
         { id: 'openHub', label: strings.openStreamingHub, hasArrow: true },
         ...(nativeBridge.isNative()
           ? [{ id: 'switchWebsite', label: strings.switchWebsite, hasArrow: true }]
+          : []),
+        ...(nativeBridge.getPlatform() === 'android'
+          ? [
+              {
+                id: 'externalMediaPerm',
+                label: strings.externalMediaLink,
+                subValue: externalMediaAccess ? strings.connected : strings.permissionNeeded,
+                hasArrow: true,
+              },
+            ]
           : []),
         {
           id: 'installPwa',
@@ -1288,6 +1402,19 @@ export function App() {
           ? [{ id: 'sp_user', label: 'Spotify', subValue: connection.spotifyUser }]
           : []),
         { id: 'shell', label: strings.aboutShell, subValue: shellLabel },
+        ...(plat === 'android'
+          ? [
+              {
+                id: 'external_media',
+                label: strings.externalMediaLink,
+                subValue: externalMediaAccess
+                  ? externalMedia?.active && externalMedia.sourceApp
+                    ? externalMedia.sourceApp
+                    : strings.connected
+                  : strings.permissionNeeded,
+              },
+            ]
+          : []),
         { id: 'battery', label: strings.aboutBattery, subValue: batLabel },
         { id: 'capacity', label: strings.aboutLibrary, subValue: `${allTracks.length} ${strings.tracks}` },
         {
@@ -1315,6 +1442,9 @@ export function App() {
     coverFlowAlbums,
     currentScreen.param,
     currentScreen.type,
+    externalMedia?.active,
+    externalMedia?.sourceApp,
+    externalMediaAccess,
     isInstalled,
     playback.currentTrack?.id,
     searchMatches,
@@ -1326,13 +1456,13 @@ export function App() {
   // Continuous Fast-Forward / Rewind when holding Next / Prev
   const handleSeekHold = useCallback(
     (dir: 1 | -1) => {
-      if (!playback.currentTrack || playback.currentTrack.service === 'radio') return;
-      seekTo(playback.currentTime + dir * 6);
+      if (!displayPlayback.currentTrack || displayPlayback.currentTrack.service === 'radio') return;
+      handleTransportSeek(displayPlayback.currentTime + dir * 6);
       setSeekIndicator(dir > 0 ? 'ff' : 'rw');
       if (seekIndTimerRef.current !== null) window.clearTimeout(seekIndTimerRef.current);
       seekIndTimerRef.current = window.setTimeout(() => setSeekIndicator(null), 500);
     },
-    [playback.currentTime, playback.currentTrack, seekTo],
+    [displayPlayback.currentTime, displayPlayback.currentTrack, handleTransportSeek],
   );
 
   // Wheel rotation handler with authentic Quick-Scroll acceleration & letter overlay
@@ -1342,14 +1472,14 @@ export function App() {
 
       if (type === 'now-playing') {
         if (npMode === 'scrub') {
-          seekTo(playback.currentTime + dir * 5);
+          handleTransportSeek(displayPlayback.currentTime + dir * 5);
           scheduleNpAutoReturn('scrub');
           return;
         }
-        if (npMode === 'rating' && playback.currentTrack) {
-          const cur = ratings[playback.currentTrack.id] || 0;
+        if (npMode === 'rating' && displayPlayback.currentTrack) {
+          const cur = ratings[displayPlayback.currentTrack.id] || 0;
           const next = Math.max(0, Math.min(5, cur + dir));
-          setRatings((prev) => ({ ...prev, [playback.currentTrack!.id]: next }));
+          setRatings((prev) => ({ ...prev, [displayPlayback.currentTrack!.id]: next }));
           scheduleNpAutoReturn('rating');
           return;
         }
@@ -1416,11 +1546,11 @@ export function App() {
       currentScreen.type,
       mainItems.length,
       npMode,
-      playback.currentTime,
-      playback.currentTrack,
+      displayPlayback.currentTime,
+      displayPlayback.currentTrack,
+      handleTransportSeek,
       ratings,
       scheduleNpAutoReturn,
-      seekTo,
       settings.volume,
       updateCurrentIndex,
       updateSettings,
@@ -1707,6 +1837,8 @@ export function App() {
           openServiceHub('search');
         } else if (row.id === 'switchWebsite') {
           nativeBridge.openSiteSwitcher();
+        } else if (row.id === 'externalMediaPerm') {
+          nativeBridge.openNotificationListenerSettings();
         } else if (row.id === 'installPwa') {
           if (isInstalled) return;
           if (canPromptInstall) {
@@ -1854,13 +1986,13 @@ export function App() {
         handleMenu();
       } else if (e.key === ' ') {
         e.preventDefault();
-        togglePlayPause();
+        handleTransportPlayPause();
       } else if (e.key === '[') {
         e.preventDefault();
-        playPrev();
+        handleTransportPrev();
       } else if (e.key === ']') {
         e.preventDefault();
-        playNext();
+        handleTransportNext();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1875,11 +2007,11 @@ export function App() {
     handleScroll,
     keyboardPopupOpen,
     npMode,
-    playNext,
-    playPrev,
+    handleTransportNext,
+    handleTransportPlayPause,
+    handleTransportPrev,
     showInstallModal,
     showShortcutsModal,
-    togglePlayPause,
   ]);
 
   const handleRemoveFromQueue = useCallback(
@@ -1909,8 +2041,11 @@ export function App() {
             items={mainItems}
             selectedIndex={currentScreen.selectedIndex}
             tracks={allTracks}
-            currentTrack={playback.currentTrack}
+            currentTrack={displayPlayback.currentTrack}
             theme={settings.theme}
+            youtubeUser={connection.youtubeUser}
+            spotifyUser={connection.spotifyUser}
+            externalSourceApp={useExternalMode ? externalMedia?.sourceApp : null}
             onItemClick={(idx) => {
               resetBacklightTimer();
               triggerHaptic(settings.hapticLevel, 'tap');
@@ -1959,16 +2094,16 @@ export function App() {
       return (
         <div key={key} className={`h-full w-full ${enterClass}`}>
           <NowPlayingView
-            playback={playback}
+            playback={displayPlayback}
             mode={npMode}
             showVolumeBar={showVolumeBar}
             volume={settings.volume}
             eqPreset={settings.eqPreset}
             lang={settings.language}
             strings={strings}
-            rating={playback.currentTrack ? ratings[playback.currentTrack.id] || 0 : 0}
+            rating={displayPlayback.currentTrack ? ratings[displayPlayback.currentTrack.id] || 0 : 0}
             seekIndicator={seekIndicator}
-            onSeek={seekTo}
+            onSeek={handleTransportSeek}
           />
         </div>
       );
@@ -2121,9 +2256,9 @@ export function App() {
                 connection.spotifyUser ||
                 '',
             )}
-            isPlaying={playback.isPlaying}
-            hasTrack={Boolean(playback.currentTrack)}
-            activeService={playback.currentTrack?.service}
+            isPlaying={displayPlayback.isPlaying}
+            hasTrack={Boolean(displayPlayback.currentTrack)}
+            activeService={displayPlayback.currentTrack?.service}
             isSleeping={isSleeping}
             isBacklightDimmed={isBacklightDimmed}
             showMobileHubButton={settings.showHubButton}
@@ -2134,10 +2269,10 @@ export function App() {
             onMenuLongPress={popToMain}
             onSelect={() => executeSelectAt(currentScreen.selectedIndex)}
             onSelectLongPress={handleSelectLongPress}
-            onPlayPause={togglePlayPause}
+            onPlayPause={handleTransportPlayPause}
             onPlayPauseLongPress={handleToggleSleep}
-            onNext={playNext}
-            onPrev={playPrev}
+            onNext={handleTransportNext}
+            onPrev={handleTransportPrev}
             onSeekHold={handleSeekHold}
             onAnyInteraction={handleAnyInteraction}
             onOpenMobileHub={() => setMobileHubOpen(true)}

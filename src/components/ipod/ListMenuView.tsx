@@ -175,7 +175,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                 )}
                 {row.subValue && (
                   <span
-                    className={`max-w-[96px] truncate text-[10.5px] font-semibold ${
+                    className={`max-w-[124px] truncate text-[10.5px] font-semibold ${
                       isSelected ? 'text-sky-100' : 'text-zinc-500'
                     }`}
                   >
