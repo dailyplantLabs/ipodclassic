@@ -4,10 +4,11 @@ import type { Track } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 
 export const SEARCH_WHEEL_CHARS = [
+  '키보드 입력', '결과 보기', '온라인 검색',
   'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
   'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
   '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
-  '␣', '⌫', '결과 보기', '온라인 검색',
+  '␣', '⌫',
 ];
 
 interface InScreenSearchViewProps {
@@ -92,7 +93,7 @@ export const InScreenSearchView: React.FC<InScreenSearchViewProps> = ({
           })}
         </div>
         <div className="mt-1 px-2 text-center text-[8.5px] font-semibold text-zinc-600">
-          휠 회전: 문자 선택 · 중앙 버튼: 입력
+          중앙 버튼: 키보드 열기 · 휠 회전: 이동
         </div>
       </div>
     </div>

@@ -117,6 +117,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [ytKeySavedMsg, setYtKeySavedMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const spotifyInputRef = useRef<HTMLInputElement>(null);
 
   const tk = getThemeTokens(settings.theme);
 
@@ -364,7 +365,9 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               className="flex gap-2"
             >
               <input
-                type="text"
+                type="search"
+                inputMode="search"
+                enterKeyHint="search"
                 value={searchQuery}
                 onChange={(e) => onSearchQueryChange(e.target.value)}
                 placeholder={strings.searchPlaceholder}
@@ -560,6 +563,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
               <form onSubmit={handleImportSubmit} className="mt-2.5 flex gap-2">
                 <input
                   type="url"
+                  inputMode="url"
+                  enterKeyHint="go"
                   value={importUrl}
                   onChange={(e) => setImportUrl(e.target.value)}
                   placeholder={strings.importPlaceholder}
@@ -710,7 +715,15 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => setSpotifyExpanded((v) => !v)}
+                            onClick={() => {
+                              setSpotifyExpanded((v) => {
+                                const next = !v;
+                                if (next) {
+                                  window.setTimeout(() => spotifyInputRef.current?.focus(), 20);
+                                }
+                                return next;
+                              });
+                            }}
                             className="cursor-pointer text-[11px] font-semibold hover:underline"
                             style={{ color: tk.statusOkText }}
                           >
@@ -719,7 +732,10 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                           {spotifyExpanded && (
                             <div className="mt-2 flex flex-col gap-2">
                               <input
+                                ref={spotifyInputRef}
                                 type="text"
+                                inputMode="text"
+                                enterKeyHint="done"
                                 value={spotifyClientId}
                                 onChange={(e) => setSpotifyClientId(e.target.value)}
                                 placeholder={strings.spotifyClientId}

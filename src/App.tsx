@@ -39,6 +39,7 @@ import {
   SEARCH_WHEEL_CHARS,
 } from './components/ipod/InScreenSearchView';
 import { ServiceHub, type HubTab } from './components/hub/ServiceHub';
+import { KeyboardSearchPopup } from './components/hub/KeyboardSearchPopup';
 import {
   clearSpotifyAuth,
   fetchSpotifyLibrary,
@@ -176,6 +177,8 @@ export function App() {
   const [hubTab, setHubTab] = useState<HubTab>('search');
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [keyboardPopupOpen, setKeyboardPopupOpen] = useState(false);
+  const keyboardInputRef = useRef<HTMLInputElement | null>(null);
 
   const { canPromptInstall, isInstalled, isIos, triggerInstall } = usePwaInstall();
   const battery = useBatteryStatus();
@@ -603,6 +606,25 @@ export function App() {
     } else {
       setMobileHubOpen(true);
     }
+  }, []);
+
+  // Synchronously open & focus native virtual keyboard popup (required for iOS Safari / Android Chrome)
+  const openKeyboardPopup = useCallback(() => {
+    setKeyboardPopupOpen(true);
+    const el = keyboardInputRef.current;
+    if (el) {
+      el.focus();
+      try {
+        el.select();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const closeKeyboardPopup = useCallback(() => {
+    keyboardInputRef.current?.blur();
+    setKeyboardPopupOpen(false);
   }, []);
 
   // Play track and enter Now Playing screen
@@ -1150,7 +1172,9 @@ export function App() {
     (charIdx: number) => {
       const ch = SEARCH_WHEEL_CHARS[charIdx];
       if (!ch) return;
-      if (ch === '⌫') {
+      if (ch === '키보드 입력') {
+        openKeyboardPopup();
+      } else if (ch === '⌫') {
         setIpodSearchQuery((q) => q.slice(0, -1));
       } else if (ch === '␣') {
         setIpodSearchQuery((q) => `${q} `);
@@ -1171,7 +1195,7 @@ export function App() {
         setIpodSearchQuery((q) => q + ch);
       }
     },
-    [ipodSearchQuery, openServiceHub, pushScreen, runSearch, strings.search],
+    [ipodSearchQuery, openKeyboardPopup, openServiceHub, pushScreen, runSearch, strings.search],
   );
 
   // Select handler (Center button or row click)
@@ -1226,6 +1250,7 @@ export function App() {
           });
         } else if (item.id === 'search') {
           pushScreen({ id: 'search', type: 'search', title: strings.search, selectedIndex: 0 });
+          openKeyboardPopup();
         } else if (item.id === 'shuffle') {
           if (allTracks.length > 0) {
             const shuffled = [...allTracks].sort(() => Math.random() - 0.5);
@@ -1443,6 +1468,7 @@ export function App() {
       isInstalled,
       mainItems,
       npMode,
+      openKeyboardPopup,
       openServiceHub,
       playAndOpenNowPlaying,
       pushScreen,
@@ -1468,6 +1494,11 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
+      if (keyboardPopupOpen && e.key === 'Escape') {
+        e.preventDefault();
+        closeKeyboardPopup();
+        return;
+      }
       if (
         target &&
         (target.tagName === 'INPUT' ||
@@ -1506,11 +1537,13 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    closeKeyboardPopup,
     currentScreen.selectedIndex,
     executeSelectAt,
     handleAnyInteraction,
     handleMenu,
     handleScroll,
+    keyboardPopupOpen,
     playNext,
     playPrev,
     togglePlayPause,
@@ -1853,6 +1886,36 @@ export function App() {
           </div>
         </div>
       )}
+
+      {/* Always-mounted Keyboard Popup (opens native mobile virtual keyboard synchronously) */}
+      <KeyboardSearchPopup
+        open={keyboardPopupOpen}
+        inputRef={keyboardInputRef}
+        theme={settings.theme}
+        query={ipodSearchQuery}
+        onQueryChange={setIpodSearchQuery}
+        localMatchCount={searchMatches.length}
+        onClose={closeKeyboardPopup}
+        onSubmitOnlineSearch={(q) => {
+          closeKeyboardPopup();
+          setSearchQuery(q);
+          openServiceHub('search');
+          runSearch(q);
+        }}
+        onSubmitLocalResults={() => {
+          closeKeyboardPopup();
+          pushScreen({
+            id: `search_res_${Date.now()}`,
+            type: 'search-results',
+            title: ipodSearchQuery.trim() || strings.search,
+            selectedIndex: 0,
+          });
+        }}
+        onSubmitUrlImport={async (url) => {
+          await handleImportUrl(url);
+          closeKeyboardPopup();
+        }}
+      />
 
       {/* Install Guide & Shortcuts Modals (theme-synced) */}
       {showInstallModal && (
