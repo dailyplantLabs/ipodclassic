@@ -1,5 +1,5 @@
 import React from 'react';
-import { SpeakerHigh, SpeakerLow, Star } from '@phosphor-icons/react';
+import { SpeakerHigh, SpeakerLow, SpeakerX, Star } from '@phosphor-icons/react';
 import type { EQPreset, PlaybackState } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 import { EQ_LABELS, type I18nStrings } from '../../i18n/strings';
@@ -160,7 +160,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
       <div className="shrink-0 pt-1">
         {showVolumeBar ? (
           <div className="flex items-center gap-1.5">
-            <SpeakerLow size={12} weight="fill" className="text-zinc-600" />
+            {volume <= 0.001 ? (
+              <SpeakerX size={12} weight="fill" className="shrink-0 text-rose-600" />
+            ) : (
+              <SpeakerLow size={12} weight="fill" className="shrink-0 text-zinc-600" />
+            )}
             <div className="relative h-[10px] flex-1 overflow-hidden rounded-[2px] border border-zinc-400 bg-zinc-200 shadow-inner">
               <div
                 className="h-full transition-all duration-75"
@@ -170,7 +174,10 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
                 }}
               />
             </div>
-            <SpeakerHigh size={12} weight="fill" className="text-zinc-600" />
+            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-zinc-600" />
+            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-zinc-700">
+              {Math.round(volume * 100)}%
+            </span>
           </div>
         ) : mode === 'rating' ? (
           <div className="flex flex-col items-center gap-1">

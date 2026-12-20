@@ -9,6 +9,8 @@ interface YTPlayer {
   stopVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   setVolume: (vol: number) => void;
+  mute: () => void;
+  unMute: () => void;
   getCurrentTime: () => number;
   getDuration: () => number;
   destroy: () => void;
@@ -114,7 +116,14 @@ export function usePlaybackEngine({
   const pendingYtIdRef = useRef<string | null>(null);
   const activeYtIdRef = useRef<string | null>(null);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  // Dual audio elements:
+  // - corsAudioRef: permanently wired to Web Audio 3-band EQ + GainNode (real volume on iOS Safari!)
+  // - plainAudioRef: fallback for external radio stations lacking CORS headers
+  const corsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const plainAudioRef = useRef<HTMLAudioElement | null>(null);
+  const activeAudioElRef = useRef<HTMLAudioElement | null>(null);
+  const corsFallbackUsedRef = useRef(false);
+
   const audioCtxRef = useRef<AudioContext | null>(null);
   const eqFiltersRef = useRef<{
     low: BiquadFilterNode;
@@ -126,6 +135,54 @@ export function usePlaybackEngine({
   const activePlayTokenRef = useRef(0);
 
   const playNextRef = useRef<() => void>(() => {});
+
+  // Perceptual volume curve + smooth GainNode ramp (works on iOS Safari, Android, and Desktop!)
+  const applyVolume = useCallback((vol: number) => {
+    const v = Math.max(0, Math.min(1, vol));
+    const gainVal = v <= 0.001 ? 0 : Math.pow(v, 1.5);
+    const isMuted = v <= 0.001;
+
+    if (eqFiltersRef.current && audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+      try {
+        eqFiltersRef.current.gain.gain.setTargetAtTime(
+          gainVal,
+          audioCtxRef.current.currentTime,
+          0.015,
+        );
+      } catch {
+        eqFiltersRef.current.gain.gain.value = gainVal;
+      }
+      if (corsAudioRef.current) {
+        corsAudioRef.current.volume = 1;
+        corsAudioRef.current.muted = isMuted;
+      }
+    } else if (corsAudioRef.current) {
+      corsAudioRef.current.volume = v;
+      corsAudioRef.current.muted = isMuted;
+    }
+
+    if (plainAudioRef.current) {
+      plainAudioRef.current.volume = v;
+      plainAudioRef.current.muted = isMuted;
+    }
+
+    if (ytPlayerRef.current && ytReadyRef.current) {
+      try {
+        if (isMuted) {
+          ytPlayerRef.current.mute();
+          ytPlayerRef.current.setVolume(0);
+        } else {
+          ytPlayerRef.current.unMute();
+          ytPlayerRef.current.setVolume(Math.round(v * 100));
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
 
   // Apply EQ changes immediately to Web Audio filters
   useEffect(() => {
@@ -139,25 +196,18 @@ export function usePlaybackEngine({
 
   // Apply volume changes immediately
   useEffect(() => {
-    const vol = Math.max(0, Math.min(1, settings.volume));
-    if (audioRef.current) {
-      audioRef.current.volume = vol;
-    }
-    if (ytPlayerRef.current && ytReadyRef.current) {
-      try {
-        ytPlayerRef.current.setVolume(Math.round(vol * 100));
-      } catch {
-        // ignore
-      }
-    }
-  }, [settings.volume]);
+    applyVolume(settings.volume);
+  }, [applyVolume, settings.volume]);
 
   const stopAllEngines = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute('src');
-      audioRef.current.load();
+    for (const el of [corsAudioRef.current, plainAudioRef.current]) {
+      if (el) {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+      }
     }
+    activeAudioElRef.current = null;
     if (ytPlayerRef.current && ytReadyRef.current) {
       try {
         ytPlayerRef.current.stopVideo();
@@ -167,8 +217,7 @@ export function usePlaybackEngine({
     }
   }, []);
 
-  const ensureHtmlAudioEq = useCallback((el: HTMLAudioElement, allowCorsEq: boolean) => {
-    if (!allowCorsEq) return;
+  const ensureCorsAudioGraph = useCallback((el: HTMLAudioElement) => {
     if (audioSourceConnectedRef.current) {
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
         audioCtxRef.current.resume().catch(() => {});
@@ -197,6 +246,8 @@ export function usePlaybackEngine({
       low.gain.value = lg;
       mid.gain.value = mg;
       high.gain.value = hg;
+      const v = Math.max(0, Math.min(1, settingsRef.current.volume));
+      gain.gain.value = v <= 0.001 ? 0 : Math.pow(v, 1.5);
 
       source.connect(low);
       low.connect(mid);
@@ -207,17 +258,30 @@ export function usePlaybackEngine({
       audioCtxRef.current = ctx;
       eqFiltersRef.current = { low, mid, high, gain };
       audioSourceConnectedRef.current = true;
+      el.volume = 1;
     } catch {
-      // If browser rejects MediaElementSource, plain HTML5 audio still plays cleanly
+      // Fallback: plain element volume control still works on Android/Desktop
     }
   }, []);
 
   const startHtmlAudio = useCallback(
-    async (src: string, useCorsEq: boolean, token: number, fallbackLabel?: string) => {
+    async (
+      src: string,
+      useCorsEq: boolean,
+      token: number,
+      fallbackLabel?: string,
+      isRetryPlain = false,
+    ) => {
       if (token !== activePlayTokenRef.current) return;
-      const el = audioRef.current;
-      if (!el) return;
+      const targetEl = useCorsEq ? corsAudioRef.current : plainAudioRef.current;
+      const otherEl = useCorsEq ? plainAudioRef.current : corsAudioRef.current;
+      if (!targetEl) return;
 
+      if (otherEl) {
+        otherEl.pause();
+        otherEl.removeAttribute('src');
+        otherEl.load();
+      }
       if (ytPlayerRef.current && ytReadyRef.current) {
         try {
           ytPlayerRef.current.stopVideo();
@@ -226,16 +290,14 @@ export function usePlaybackEngine({
         }
       }
 
-      if (useCorsEq && !audioSourceConnectedRef.current) {
-        el.crossOrigin = 'anonymous';
-        ensureHtmlAudioEq(el, true);
-      } else if (!useCorsEq && !audioSourceConnectedRef.current) {
-        el.removeAttribute('crossorigin');
+      if (useCorsEq) {
+        ensureCorsAudioGraph(targetEl);
       }
-
-      el.src = src;
-      el.volume = Math.max(0, Math.min(1, settingsRef.current.volume));
-      el.currentTime = 0;
+      corsFallbackUsedRef.current = isRetryPlain;
+      activeAudioElRef.current = targetEl;
+      targetEl.src = src;
+      targetEl.currentTime = 0;
+      applyVolume(settingsRef.current.volume);
 
       setState((prev) => ({
         ...prev,
@@ -248,8 +310,9 @@ export function usePlaybackEngine({
       }));
 
       try {
-        await el.play();
+        await targetEl.play();
         if (token !== activePlayTokenRef.current) return;
+        applyVolume(settingsRef.current.volume);
         setState((prev) => ({
           ...prev,
           isPlaying: true,
@@ -257,6 +320,11 @@ export function usePlaybackEngine({
         }));
       } catch (err) {
         if (token !== activePlayTokenRef.current) return;
+        // If CORS-enabled radio play fails immediately, retry once on plain non-CORS element
+        if (useCorsEq && !isRetryPlain && stateRef.current.currentTrack?.service === 'radio') {
+          startHtmlAudio(src, false, token, fallbackLabel, true);
+          return;
+        }
         const msg = err instanceof Error ? err.message : '오디오 재생에 실패했습니다.';
         setState((prev) => ({
           ...prev,
@@ -266,76 +334,115 @@ export function usePlaybackEngine({
         }));
       }
     },
-    [ensureHtmlAudioEq],
+    [applyVolume, ensureCorsAudioGraph],
   );
 
-  // Create hidden HTML5 audio element once
+  // Create hidden dual HTML5 audio elements once
   useEffect(() => {
-    const el = new Audio();
-    el.preload = 'auto';
-    audioRef.current = el;
+    const corsEl = new Audio();
+    corsEl.preload = 'auto';
+    corsEl.crossOrigin = 'anonymous';
+    const plainEl = new Audio();
+    plainEl.preload = 'auto';
 
-    const onTimeUpdate = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      setState((prev) => ({
-        ...prev,
-        currentTime: el.currentTime || 0,
-        duration:
-          Number.isFinite(el.duration) && el.duration > 0
-            ? el.duration
-            : prev.currentTrack?.duration || 0,
-      }));
-    };
-    const onWaiting = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      setState((prev) => ({ ...prev, isBuffering: true }));
-    };
-    const onPlaying = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      setState((prev) => ({ ...prev, isPlaying: true, isBuffering: false, error: null }));
-    };
-    const onPause = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      setState((prev) => ({ ...prev, isPlaying: false }));
-    };
-    const onEnded = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      if (settingsRef.current.repeat === 'one') {
-        el.currentTime = 0;
-        el.play().catch(() => {});
-      } else {
-        playNextRef.current();
-      }
-    };
-    const onError = () => {
-      if (stateRef.current.activeEngine !== 'html-audio') return;
-      const track = stateRef.current.currentTrack;
-      if (!track) return;
-      setState((prev) => ({
-        ...prev,
-        isPlaying: false,
-        isBuffering: false,
-        error: '스트림을 재생할 수 없습니다. 다른 곡을 선택하거나 네트워크 상태를 확인하세요.',
-      }));
+    corsAudioRef.current = corsEl;
+    plainAudioRef.current = plainEl;
+
+    const makeHandlers = (el: HTMLAudioElement, isCors: boolean) => {
+      const onTimeUpdate = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          currentTime: el.currentTime || 0,
+          duration:
+            Number.isFinite(el.duration) && el.duration > 0
+              ? el.duration
+              : prev.currentTrack?.duration || 0,
+        }));
+      };
+      const onWaiting = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        setState((prev) => ({ ...prev, isBuffering: true }));
+      };
+      const onPlaying = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        setState((prev) => ({ ...prev, isPlaying: true, isBuffering: false, error: null }));
+      };
+      const onPause = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        setState((prev) => ({ ...prev, isPlaying: false }));
+      };
+      const onEnded = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        if (settingsRef.current.repeat === 'one') {
+          el.currentTime = 0;
+          el.play().catch(() => {});
+        } else {
+          playNextRef.current();
+        }
+      };
+      const onError = () => {
+        if (stateRef.current.activeEngine !== 'html-audio' || activeAudioElRef.current !== el) {
+          return;
+        }
+        const track = stateRef.current.currentTrack;
+        if (!track) return;
+        // Auto-retry external non-CORS radio streams on plain element
+        if (
+          isCors &&
+          !corsFallbackUsedRef.current &&
+          track.service === 'radio' &&
+          track.streamUrl
+        ) {
+          corsFallbackUsedRef.current = true;
+          const token = activePlayTokenRef.current;
+          startHtmlAudio(track.streamUrl, false, token, undefined, true);
+          return;
+        }
+        setState((prev) => ({
+          ...prev,
+          isPlaying: false,
+          isBuffering: false,
+          error: '스트림을 재생할 수 없습니다. 다른 곡을 선택하거나 네트워크 상태를 확인하세요.',
+        }));
+      };
+
+      el.addEventListener('timeupdate', onTimeUpdate);
+      el.addEventListener('waiting', onWaiting);
+      el.addEventListener('playing', onPlaying);
+      el.addEventListener('pause', onPause);
+      el.addEventListener('ended', onEnded);
+      el.addEventListener('error', onError);
+
+      return () => {
+        el.pause();
+        el.removeEventListener('timeupdate', onTimeUpdate);
+        el.removeEventListener('waiting', onWaiting);
+        el.removeEventListener('playing', onPlaying);
+        el.removeEventListener('pause', onPause);
+        el.removeEventListener('ended', onEnded);
+        el.removeEventListener('error', onError);
+      };
     };
 
-    el.addEventListener('timeupdate', onTimeUpdate);
-    el.addEventListener('waiting', onWaiting);
-    el.addEventListener('playing', onPlaying);
-    el.addEventListener('pause', onPause);
-    el.addEventListener('ended', onEnded);
-    el.addEventListener('error', onError);
+    const cleanupCors = makeHandlers(corsEl, true);
+    const cleanupPlain = makeHandlers(plainEl, false);
 
     return () => {
-      el.pause();
-      el.removeEventListener('timeupdate', onTimeUpdate);
-      el.removeEventListener('waiting', onWaiting);
-      el.removeEventListener('playing', onPlaying);
-      el.removeEventListener('pause', onPause);
-      el.removeEventListener('ended', onEnded);
-      el.removeEventListener('error', onError);
+      cleanupCors();
+      cleanupPlain();
     };
-  }, []);
+  }, [startHtmlAudio]);
 
   // Initialize YouTube IFrame Player once
   useEffect(() => {
@@ -361,11 +468,7 @@ export function usePlaybackEngine({
         events: {
           onReady: () => {
             ytReadyRef.current = true;
-            try {
-              ytPlayerRef.current?.setVolume(Math.round(settingsRef.current.volume * 100));
-            } catch {
-              // ignore
-            }
+            applyVolume(settingsRef.current.volume);
             if (pendingYtIdRef.current) {
               const id = pendingYtIdRef.current;
               pendingYtIdRef.current = null;
@@ -378,6 +481,7 @@ export function usePlaybackEngine({
             const PS = window.YT?.PlayerState;
             if (!PS) return;
             if (event.data === PS.PLAYING) {
+              applyVolume(settingsRef.current.volume);
               setState((prev) => ({
                 ...prev,
                 isPlaying: true,
@@ -420,7 +524,7 @@ export function usePlaybackEngine({
     return () => {
       cancelled = true;
     };
-  }, [startHtmlAudio]);
+  }, [applyVolume, startHtmlAudio]);
 
   // Poll YouTube IFrame time while active
   useEffect(() => {
@@ -446,9 +550,9 @@ export function usePlaybackEngine({
   const playYouTubeId = useCallback(
     (videoId: string, token: number, bridgeLabel: string | null = null) => {
       if (token !== activePlayTokenRef.current) return;
-      if (audioRef.current) {
-        audioRef.current.pause();
-      }
+      if (corsAudioRef.current) corsAudioRef.current.pause();
+      if (plainAudioRef.current) plainAudioRef.current.pause();
+      activeAudioElRef.current = null;
       activeYtIdRef.current = videoId;
       setState((prev) => ({
         ...prev,
@@ -462,16 +566,18 @@ export function usePlaybackEngine({
       }));
       if (ytPlayerRef.current && ytReadyRef.current) {
         try {
-          ytPlayerRef.current.setVolume(Math.round(settingsRef.current.volume * 100));
+          applyVolume(settingsRef.current.volume);
           ytPlayerRef.current.loadVideoById(videoId);
         } catch {
-          startHtmlAudio(`/api/yt-audio/${videoId}`, true, token, 'YT 오디오 폴백');
+          if (backendOnlineRef.current) {
+            startHtmlAudio(`/api/yt-audio/${videoId}`, true, token, 'YT 오디오 폴백');
+          }
         }
       } else {
         pendingYtIdRef.current = videoId;
       }
     },
-    [startHtmlAudio],
+    [applyVolume, startHtmlAudio],
   );
 
   const playTrackInternal = useCallback(
@@ -494,15 +600,15 @@ export function usePlaybackEngine({
         error: null,
       }));
 
-      // Local file
+      // Local file (CORS-safe GainNode volume!)
       if (track.service === 'local' && track.streamUrl) {
         await startHtmlAudio(track.streamUrl, true, token);
         return;
       }
 
-      // Live Radio (do not force CORS so third-party streams always work)
+      // Live Radio (try CORS GainNode first for iOS volume control; auto-fallback to plain if blocked)
       if (track.service === 'radio' && track.streamUrl) {
-        await startHtmlAudio(track.streamUrl, false, token);
+        await startHtmlAudio(track.streamUrl, true, token);
         return;
       }
 
@@ -561,7 +667,7 @@ export function usePlaybackEngine({
         } catch {
           if (token !== activePlayTokenRef.current) return;
           if (track.previewUrl) {
-            await startHtmlAudio(track.previewUrl, false, token, '30초 미리듣기');
+            await startHtmlAudio(track.previewUrl, true, token, '30초 미리듣기');
             return;
           }
           setState((prev) => ({
@@ -574,9 +680,9 @@ export function usePlaybackEngine({
         }
       }
 
-      // Fallback preview URL (Apple Music / Spotify 30s)
+      // Apple Music / Spotify 30s official preview (verified ACAO: * — real GainNode volume on iOS!)
       if (track.previewUrl) {
-        await startHtmlAudio(track.previewUrl, false, token, '30초 미리듣기');
+        await startHtmlAudio(track.previewUrl, true, token, '30초 미리듣기');
         return;
       }
 
@@ -617,11 +723,15 @@ export function usePlaybackEngine({
       } else {
         ytPlayerRef.current.playVideo();
       }
-    } else if (s.activeEngine === 'html-audio' && audioRef.current) {
+    } else if (s.activeEngine === 'html-audio' && activeAudioElRef.current) {
+      const el = activeAudioElRef.current;
       if (s.isPlaying) {
-        audioRef.current.pause();
+        el.pause();
       } else {
-        audioRef.current.play().catch(() => {});
+        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+        el.play().catch(() => {});
       }
     } else {
       playTrackInternal(s.currentTrack, s.queue, s.queueIndex);
@@ -660,8 +770,8 @@ export function usePlaybackEngine({
     if (s.currentTime > 3 && s.currentTrack?.service !== 'radio') {
       if (s.activeEngine === 'youtube-iframe' && ytPlayerRef.current && ytReadyRef.current) {
         ytPlayerRef.current.seekTo(0, true);
-      } else if (audioRef.current) {
-        audioRef.current.currentTime = 0;
+      } else if (activeAudioElRef.current) {
+        activeAudioElRef.current.currentTime = 0;
       }
       setState((prev) => ({ ...prev, currentTime: 0 }));
       return;
@@ -676,8 +786,8 @@ export function usePlaybackEngine({
     const clamped = Math.max(0, Math.min(s.duration || seconds, seconds));
     if (s.activeEngine === 'youtube-iframe' && ytPlayerRef.current && ytReadyRef.current) {
       ytPlayerRef.current.seekTo(clamped, true);
-    } else if (audioRef.current) {
-      audioRef.current.currentTime = clamped;
+    } else if (activeAudioElRef.current) {
+      activeAudioElRef.current.currentTime = clamped;
     }
     setState((prev) => ({ ...prev, currentTime: clamped }));
   }, []);

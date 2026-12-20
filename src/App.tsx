@@ -1069,9 +1069,9 @@ export function App() {
           scheduleNpAutoReturn('rating');
           return;
         }
-        // Default: adjust volume + briefly show Volume Bar
+        // Default: adjust volume (25 smooth steps, real GainNode volume on iOS & Android)
         updateSettings({
-          volume: Math.max(0, Math.min(1, Number((settings.volume + dir * 0.05).toFixed(2)))),
+          volume: Math.max(0, Math.min(1, Number((settings.volume + dir * 0.04).toFixed(2)))),
         });
         setShowVolumeBar(true);
         if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
