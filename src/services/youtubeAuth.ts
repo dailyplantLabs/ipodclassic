@@ -3,6 +3,7 @@ import type { Playlist, Track } from '../types/music';
 const STORAGE_YT_CLIENT_ID = 'ipod_yt_oauth_client_id';
 const STORAGE_YT_TOKEN = 'ipod_yt_oauth_token';
 const STORAGE_YT_STATE = 'ipod_yt_oauth_state';
+const DEFAULT_YT_CLIENT_ID = (import.meta.env.VITE_YOUTUBE_CLIENT_ID || '').trim();
 
 export interface StoredYouTubeAuth {
   accessToken: string;
@@ -12,9 +13,9 @@ export interface StoredYouTubeAuth {
 
 export function getSavedYouTubeClientId(): string {
   try {
-    return localStorage.getItem(STORAGE_YT_CLIENT_ID) || '';
+    return localStorage.getItem(STORAGE_YT_CLIENT_ID) || DEFAULT_YT_CLIENT_ID;
   } catch {
-    return '';
+    return DEFAULT_YT_CLIENT_ID;
   }
 }
 

@@ -146,10 +146,19 @@ function buildCoverFlowAlbums(tracks: Track[]): CoverFlowAlbum[] {
   return Array.from(map.values());
 }
 
-function resolveScreenTitle(screen: MenuScreen, strings: I18nStrings): string {
+function resolveScreenTitle(
+  screen: MenuScreen,
+  strings: I18nStrings,
+  lang: 'ko' | 'en',
+  ownerLabel: string,
+): string {
   switch (screen.type) {
     case 'main':
-      return strings.ipod;
+      return ownerLabel
+        ? lang === 'ko'
+          ? `${ownerLabel}의 iPod`
+          : `${ownerLabel}'s iPod`
+        : strings.ipod;
     case 'music':
       return strings.music;
     case 'coverflow':
@@ -1272,6 +1281,12 @@ export function App() {
         plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web / PWA';
       return [
         { id: 'model', label: strings.aboutModel, subValue: 'iPod Classic Web' },
+        ...(connection.youtubeUser
+          ? [{ id: 'yt_user', label: 'YouTube', subValue: connection.youtubeUser }]
+          : []),
+        ...(connection.spotifyUser
+          ? [{ id: 'sp_user', label: 'Spotify', subValue: connection.spotifyUser }]
+          : []),
         { id: 'shell', label: strings.aboutShell, subValue: shellLabel },
         { id: 'battery', label: strings.aboutBattery, subValue: batLabel },
         { id: 'capacity', label: strings.aboutLibrary, subValue: `${allTracks.length} ${strings.tracks}` },
@@ -1294,6 +1309,8 @@ export function App() {
     battery.supported,
     canPromptInstall,
     connection.backendOnline,
+    connection.spotifyUser,
+    connection.youtubeUser,
     connection.ytdlpVersion,
     coverFlowAlbums,
     currentScreen.param,
@@ -2095,7 +2112,15 @@ export function App() {
             brightness={settings.brightness}
             batteryLevel={battery.level}
             batteryCharging={battery.charging}
-            statusTitle={resolveScreenTitle(currentScreen, strings)}
+            statusTitle={resolveScreenTitle(
+              currentScreen,
+              strings,
+              settings.language,
+              (settings.ownerName || '').trim() ||
+                connection.youtubeUser ||
+                connection.spotifyUser ||
+                '',
+            )}
             isPlaying={playback.isPlaying}
             hasTrack={Boolean(playback.currentTrack)}
             activeService={playback.currentTrack?.service}

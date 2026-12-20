@@ -63,6 +63,7 @@ export interface IPodSettings {
   backlightTimer: BacklightTimer;
   brightness: BrightnessLevel;
   hapticLevel: HapticLevel;
+  ownerName?: string;
 }
 
 export type MenuScreenType =

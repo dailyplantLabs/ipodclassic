@@ -158,6 +158,7 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const [ytOAuthExpanded, setYtOAuthExpanded] = useState(false);
   const [ytOAuthBusy, setYtOAuthBusy] = useState(false);
   const [ytOAuthMsg, setYtOAuthMsg] = useState<string | null>(null);
+  const [uriCopied, setUriCopied] = useState(false);
   const ytInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const spotifyInputRef = useRef<HTMLInputElement>(null);
@@ -659,6 +660,52 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
 
         {activeTab === 'connect' && (
           <div className="flex flex-col gap-4">
+            {/* Personal iPod Owner Name (appears on LCD top bar as ○○의 iPod) */}
+            <div
+              className="rounded-xl border p-3.5"
+              style={{ borderColor: tk.border, backgroundColor: tk.cardBg }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold" style={{ color: tk.text }}>
+                  {isKo ? '내 iPod 이름 (상단 표시)' : 'iPod Name (Top Bar)'}
+                </h3>
+                <span
+                  className="truncate rounded-full px-2 py-0.5 text-[10px] font-bold"
+                  style={{ backgroundColor: tk.accentSoft, color: tk.accentText }}
+                >
+                  {(() => {
+                    const effective =
+                      (settings.ownerName || '').trim() ||
+                      connection.youtubeUser ||
+                      connection.spotifyUser ||
+                      '';
+                    return effective
+                      ? isKo
+                        ? `${effective}의 iPod`
+                        : `${effective}'s iPod`
+                      : 'iPod';
+                  })()}
+                </span>
+              </div>
+              <input
+                type="text"
+                maxLength={24}
+                value={settings.ownerName || ''}
+                onChange={(e) => onUpdateSettings({ ownerName: e.target.value })}
+                placeholder={
+                  isKo
+                    ? '비워두면 연동된 YouTube/Spotify 이름 자동 표시'
+                    : 'Auto-uses linked YouTube/Spotify name if blank'
+                }
+                className="mt-2 w-full rounded-lg border px-3 py-1.5 text-xs focus:outline-none"
+                style={{
+                  backgroundColor: tk.inputBg,
+                  borderColor: tk.border,
+                  color: tk.text,
+                }}
+              />
+            </div>
+
             {/* URL Importer */}
             <div
               className="rounded-xl border p-3.5"
@@ -774,28 +821,48 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                         </div>
                       ) : (
                         <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setYtOAuthExpanded((v) => {
-                                const next = !v;
-                                if (next) {
-                                  window.setTimeout(() => ytInputRef.current?.focus(), 20);
-                                }
-                                return next;
-                              });
-                            }}
-                            className="cursor-pointer text-[11px] font-semibold hover:underline"
-                            style={{ color: tk.isLight ? '#dc2626' : '#fca5a5' }}
-                          >
-                            {ytOAuthExpanded
-                              ? isKo
-                                ? 'YouTube 계정 연동 닫기'
-                                : 'Close YouTube login'
-                              : isKo
-                                ? '내 YouTube 계정 연동 (자동 검색 · 내 재생목록)'
-                                : 'Connect YouTube Account (Search & Playlists)'}
-                          </button>
+                          {ytClientId.trim() && !ytOAuthExpanded ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={handleYouTubeConnect}
+                                className="cursor-pointer rounded-md bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-500"
+                              >
+                                {strings.connectYouTube}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setYtOAuthExpanded(true)}
+                                className="cursor-pointer text-[10.5px] font-semibold hover:underline"
+                                style={{ color: tk.textMuted }}
+                              >
+                                {isKo ? 'Client ID 변경' : 'Change Client ID'}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setYtOAuthExpanded((v) => {
+                                  const next = !v;
+                                  if (next) {
+                                    window.setTimeout(() => ytInputRef.current?.focus(), 20);
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="cursor-pointer text-[11px] font-semibold hover:underline"
+                              style={{ color: tk.isLight ? '#dc2626' : '#fca5a5' }}
+                            >
+                              {ytOAuthExpanded
+                                ? isKo
+                                  ? 'YouTube 계정 연동 닫기'
+                                  : 'Close YouTube login'
+                                : isKo
+                                  ? '내 YouTube 계정 연동 (자동 검색 · 내 재생목록)'
+                                  : 'Connect YouTube Account (Search & Playlists)'}
+                            </button>
+                          )}
                           {ytOAuthExpanded && (
                             <div className="mt-2 flex flex-col gap-2">
                               <input
@@ -813,9 +880,33 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                                   color: tk.text,
                                 }}
                               />
-                              <p className="break-all text-[10px]" style={{ color: tk.textMuted }}>
-                                Redirect URI: {getYouTubeRedirectUri()}
-                              </p>
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="min-w-0 truncate text-[10px]" style={{ color: tk.textMuted }}>
+                                  Redirect URI: {getYouTubeRedirectUri()}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard
+                                      ?.writeText(getYouTubeRedirectUri())
+                                      .then(() => {
+                                        setUriCopied(true);
+                                        window.setTimeout(() => setUriCopied(false), 1800);
+                                      })
+                                      .catch(() => {});
+                                  }}
+                                  className="shrink-0 cursor-pointer rounded px-2 py-0.5 text-[10px] font-bold"
+                                  style={{ backgroundColor: tk.pillBg, color: tk.text }}
+                                >
+                                  {uriCopied
+                                    ? isKo
+                                      ? '복사됨!'
+                                      : 'Copied!'
+                                    : isKo
+                                      ? 'URI 복사'
+                                      : 'Copy URI'}
+                                </button>
+                              </div>
                               <p
                                 className="text-[10px] leading-relaxed"
                                 style={{ color: tk.textMuted }}
