@@ -32,6 +32,7 @@ import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -293,6 +294,10 @@ class MainActivity : AppCompatActivity() {
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             }
+            // Persist first- and third-party cookies so YouTube Premium session cookies work inside IFrame embeds
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.setAcceptCookie(true)
+            cookieManager.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(AndroidBridge(), "IPodAndroidBridge")
             webChromeClient = WebChromeClient()
             webViewClient = object : WebViewClient() {
@@ -305,6 +310,10 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    try {
+                        CookieManager.getInstance().flush()
+                    } catch (_: Exception) {
+                    }
                     if (!url.isNullOrBlank()) {
                         currentMainUrl = url
                         prefs.edit().putString(KEY_LAST_URL, url).apply()
@@ -469,6 +478,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onPause() {
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+        super.onPause()
     }
 
     override fun onResume() {

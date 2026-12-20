@@ -27,6 +27,11 @@ import {
   saveSpotifyClientId,
   startSpotifyPkceLogin,
 } from '../../services/spotifyAuth';
+import {
+  getYouTubeRedirectUri,
+  saveYouTubeClientId,
+  startYouTubeOAuthLogin,
+} from '../../services/youtubeAuth';
 import { getThemeTokens } from '../../theme/themeTokens';
 
 export type HubTab = 'search' | 'connect' | 'queue';
@@ -56,6 +61,8 @@ interface ServiceHubProps {
   onUpdateSettings: (patch: Partial<IPodSettings>) => void;
   onSyncSpotify: () => Promise<void>;
   onDisconnectSpotify: () => void;
+  onSyncYouTube?: () => Promise<{ tracks: number; playlists: number }>;
+  onDisconnectYouTube?: () => void;
   strings: I18nStrings;
   isMobileSheet?: boolean;
   onClose?: () => void;
@@ -125,6 +132,8 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   onUpdateSettings,
   onSyncSpotify,
   onDisconnectSpotify,
+  onSyncYouTube,
+  onDisconnectYouTube,
   strings,
   isMobileSheet = false,
   onClose,
@@ -145,6 +154,11 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   const [spotifyMsg, setSpotifyMsg] = useState<string | null>(null);
   const [ytKeyDraft, setYtKeyDraft] = useState(youtubeApiKey);
   const [ytKeySavedMsg, setYtKeySavedMsg] = useState<string | null>(null);
+  const [ytClientId, setYtClientId] = useState(connection.youtubeClientId);
+  const [ytOAuthExpanded, setYtOAuthExpanded] = useState(false);
+  const [ytOAuthBusy, setYtOAuthBusy] = useState(false);
+  const [ytOAuthMsg, setYtOAuthMsg] = useState<string | null>(null);
+  const ytInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const spotifyInputRef = useRef<HTMLInputElement>(null);
 
@@ -178,6 +192,40 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
       });
     } finally {
       setIsImporting(false);
+    }
+  };
+
+  const handleYouTubeConnect = () => {
+    setYtOAuthMsg(null);
+    try {
+      saveYouTubeClientId(ytClientId);
+      startYouTubeOAuthLogin(ytClientId);
+    } catch (err) {
+      setYtOAuthMsg(
+        err instanceof Error
+          ? err.message
+          : isKo
+            ? 'YouTube 연결 오류'
+            : 'YouTube connection error',
+      );
+    }
+  };
+
+  const handleYouTubeSync = async () => {
+    if (!onSyncYouTube) return;
+    setYtOAuthBusy(true);
+    setYtOAuthMsg(null);
+    try {
+      const res = await onSyncYouTube();
+      setYtOAuthMsg(
+        isKo
+          ? `동기화 완료 (${res.playlists}개 재생목록 · ${res.tracks}곡)`
+          : `Synced (${res.playlists} playlists · ${res.tracks} tracks)`,
+      );
+    } catch (err) {
+      setYtOAuthMsg(err instanceof Error ? err.message : isKo ? '동기화 실패' : 'Sync failed');
+    } finally {
+      setYtOAuthBusy(false);
     }
   };
 
@@ -225,21 +273,27 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
   }> = [
     {
       service: 'youtube',
-      status: connection.backendOnline
-        ? strings.ready
-        : youtubeApiKey
-          ? isKo
-            ? 'API 키 연결됨'
-            : 'API Key Set'
-          : 'URL · IFrame',
+      status: connection.youtubeAccessToken
+        ? strings.connected
+        : connection.backendOnline
+          ? strings.ready
+          : youtubeApiKey
+            ? isKo
+              ? 'API 키 연결됨'
+              : 'API Key Set'
+            : 'URL · IFrame',
       ok: true,
-      note: connection.backendOnline
+      note: connection.youtubeAccessToken
         ? isKo
-          ? '검색 · URL 플레이리스트 · IFrame 재생 + 오디오 폴백'
-          : 'Search · URL playlists · IFrame playback + audio fallback'
-        : isKo
-          ? '개별 곡 URL 가져오기 & 기본 곡 전곡 재생 (API 키 입력 시 키워드 검색 지원)'
-          : 'Import single URLs & play starter tracks (add API key for keyword search)',
+          ? `${connection.youtubeUser || 'YouTube'} 계정 연동됨 · 자동 검색 & 내 재생목록 동기화`
+          : `Connected as ${connection.youtubeUser || 'YouTube'} · Search & Library Sync`
+        : connection.backendOnline
+          ? isKo
+            ? '검색 · URL 플레이리스트 · Google 계정 연동(내 재생목록)'
+            : 'Search · URL playlists · Google account sync'
+          : isKo
+            ? 'Google 계정 연동 또는 API 키 입력 시 자동 검색 · 내 재생목록 동기화 지원'
+            : 'Connect Google account or add API key for search & library sync',
     },
     {
       service: 'spotify',
@@ -689,53 +743,153 @@ export const ServiceHub: React.FC<ServiceHubProps> = ({
                     {card.note}
                   </p>
 
-                  {card.service === 'youtube' && !connection.backendOnline && onSaveYouTubeApiKey && (
-                    <div
-                      className="mt-2 border-t pt-2"
-                      style={{ borderColor: tk.border }}
-                    >
-                      <div className="flex gap-1.5">
-                        <input
-                          type="password"
-                          value={ytKeyDraft}
-                          onChange={(e) => setYtKeyDraft(e.target.value)}
-                          placeholder={
-                            isKo
-                              ? 'YouTube Data API v3 Key (선택)'
-                              : 'YouTube Data API v3 Key (Optional)'
-                          }
-                          className="flex-1 rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
-                          style={{
-                            backgroundColor: tk.inputBg,
-                            borderColor: tk.border,
-                            color: tk.text,
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onSaveYouTubeApiKey(ytKeyDraft);
-                            setYtKeySavedMsg(
-                              ytKeyDraft.trim()
-                                ? isKo
-                                  ? '저장됨'
-                                  : 'Saved'
-                                : isKo
-                                  ? '해제됨'
-                                  : 'Cleared',
-                            );
-                            window.setTimeout(() => setYtKeySavedMsg(null), 1800);
-                          }}
-                          className="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-[11px] font-semibold"
-                          style={{ backgroundColor: tk.pillBg, color: tk.text }}
+                  {card.service === 'youtube' && (
+                    <div className="mt-2 border-t pt-2" style={{ borderColor: tk.border }}>
+                      {connection.youtubeAccessToken ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {onSyncYouTube && (
+                            <button
+                              type="button"
+                              onClick={handleYouTubeSync}
+                              disabled={ytOAuthBusy}
+                              className="cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: 'rgba(239, 68, 68, 0.16)',
+                                color: tk.isLight ? '#b91c1c' : '#fca5a5',
+                              }}
+                            >
+                              {ytOAuthBusy ? '...' : strings.syncYouTube}
+                            </button>
+                          )}
+                          {onDisconnectYouTube && (
+                            <button
+                              type="button"
+                              onClick={onDisconnectYouTube}
+                              className="cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-semibold"
+                              style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
+                            >
+                              {strings.disconnectSpotify}
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setYtOAuthExpanded((v) => {
+                                const next = !v;
+                                if (next) {
+                                  window.setTimeout(() => ytInputRef.current?.focus(), 20);
+                                }
+                                return next;
+                              });
+                            }}
+                            className="cursor-pointer text-[11px] font-semibold hover:underline"
+                            style={{ color: tk.isLight ? '#dc2626' : '#fca5a5' }}
+                          >
+                            {ytOAuthExpanded
+                              ? isKo
+                                ? 'YouTube 계정 연동 닫기'
+                                : 'Close YouTube login'
+                              : isKo
+                                ? '내 YouTube 계정 연동 (자동 검색 · 내 재생목록)'
+                                : 'Connect YouTube Account (Search & Playlists)'}
+                          </button>
+                          {ytOAuthExpanded && (
+                            <div className="mt-2 flex flex-col gap-2">
+                              <input
+                                ref={ytInputRef}
+                                type="text"
+                                inputMode="text"
+                                enterKeyHint="done"
+                                value={ytClientId}
+                                onChange={(e) => setYtClientId(e.target.value)}
+                                placeholder={strings.youtubeClientId}
+                                className="rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
+                                style={{
+                                  backgroundColor: tk.inputBg,
+                                  borderColor: tk.border,
+                                  color: tk.text,
+                                }}
+                              />
+                              <p className="break-all text-[10px]" style={{ color: tk.textMuted }}>
+                                Redirect URI: {getYouTubeRedirectUri()}
+                              </p>
+                              <p
+                                className="text-[10px] leading-relaxed"
+                                style={{ color: tk.textMuted }}
+                              >
+                                {isKo
+                                  ? 'Google Cloud에서 YouTube Data API v3 사용 설정 → 웹 OAuth Client ID 발급 후 위 Redirect URI를 등록하세요. 브라우저에 YouTube Premium 계정으로 로그인되어 있으면 광고 없이 재생됩니다.'
+                                  : 'Enable YouTube Data API v3 in Google Cloud, create a Web OAuth Client ID, and add the Redirect URI above. If signed in with YouTube Premium in your browser, playback is ad-free.'}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={handleYouTubeConnect}
+                                className="cursor-pointer rounded-md bg-red-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-red-500"
+                              >
+                                {strings.connectYouTube}
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {ytOAuthMsg && (
+                        <p
+                          className="mt-1.5 text-[10.5px]"
+                          style={{ color: tk.isLight ? '#b91c1c' : '#fca5a5' }}
                         >
-                          {isKo ? '저장' : 'Save'}
-                        </button>
-                      </div>
-                      {ytKeySavedMsg && (
-                        <p className="mt-1 text-[10px]" style={{ color: tk.statusOkText }}>
-                          {ytKeySavedMsg}
+                          {ytOAuthMsg}
                         </p>
+                      )}
+
+                      {!connection.backendOnline && onSaveYouTubeApiKey && (
+                        <div className="mt-2 border-t pt-2" style={{ borderColor: tk.border }}>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="password"
+                              value={ytKeyDraft}
+                              onChange={(e) => setYtKeyDraft(e.target.value)}
+                              placeholder={
+                                isKo
+                                  ? 'YouTube Data API v3 Key (선택 · 검색만)'
+                                  : 'YouTube Data API v3 Key (Optional · Search only)'
+                              }
+                              className="flex-1 rounded-md border px-2.5 py-1.5 text-[11px] focus:outline-none"
+                              style={{
+                                backgroundColor: tk.inputBg,
+                                borderColor: tk.border,
+                                color: tk.text,
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onSaveYouTubeApiKey(ytKeyDraft);
+                                setYtKeySavedMsg(
+                                  ytKeyDraft.trim()
+                                    ? isKo
+                                      ? '저장됨'
+                                      : 'Saved'
+                                    : isKo
+                                      ? '해제됨'
+                                      : 'Cleared',
+                                );
+                                window.setTimeout(() => setYtKeySavedMsg(null), 1800);
+                              }}
+                              className="shrink-0 cursor-pointer rounded-md px-2.5 py-1.5 text-[11px] font-semibold"
+                              style={{ backgroundColor: tk.pillBg, color: tk.text }}
+                            >
+                              {isKo ? '저장' : 'Save'}
+                            </button>
+                          </div>
+                          {ytKeySavedMsg && (
+                            <p className="mt-1 text-[10px]" style={{ color: tk.statusOkText }}>
+                              {ytKeySavedMsg}
+                            </p>
+                          )}
+                        </div>
                       )}
                     </div>
                   )}

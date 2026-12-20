@@ -50,6 +50,14 @@ import {
   handleSpotifyCallbackIfPresent,
 } from './services/spotifyAuth';
 import {
+  clearYouTubeAuth,
+  fetchYouTubeLibrary,
+  getSavedYouTubeAuth,
+  getSavedYouTubeClientId,
+  handleYouTubeCallbackIfPresent,
+  searchYouTubeWithAccessToken,
+} from './services/youtubeAuth';
+import {
   getSavedYouTubeApiKey,
   importUrlDirect,
   saveYouTubeApiKey,
@@ -263,6 +271,7 @@ export function App() {
   const [youtubeApiKey, setYoutubeApiKey] = useState<string>(() => getSavedYouTubeApiKey());
   const [connection, setConnection] = useState<ServiceConnectionState>(() => {
     const saved = getSavedSpotifyAuth();
+    const savedYt = getSavedYouTubeAuth();
     return {
       backendOnline: false,
       ytdlpVersion: null,
@@ -270,6 +279,10 @@ export function App() {
       spotifyAccessToken: saved?.accessToken || null,
       spotifyUser: saved?.user || null,
       spotifyExpiresAt: saved?.expiresAt || null,
+      youtubeClientId: getSavedYouTubeClientId(),
+      youtubeAccessToken: savedYt?.accessToken || null,
+      youtubeUser: savedYt?.user || null,
+      youtubeExpiresAt: savedYt?.expiresAt || null,
     };
   });
 
@@ -573,6 +586,36 @@ export function App() {
         }
       })
       .catch(() => {});
+
+    handleYouTubeCallbackIfPresent()
+      .then(async (auth) => {
+        if (!auth) return;
+        setConnection((prev) => ({
+          ...prev,
+          youtubeAccessToken: auth.accessToken,
+          youtubeUser: auth.user,
+          youtubeExpiresAt: auth.expiresAt,
+        }));
+        setHubTab('connect');
+        try {
+          const { tracks, playlists } = await fetchYouTubeLibrary(auth.accessToken);
+          if (tracks.length > 0) {
+            setCustomTracks((prev) => {
+              const existing = new Set(prev.map((tr) => tr.id));
+              return [...tracks.filter((tr) => !existing.has(tr.id)), ...prev];
+            });
+          }
+          if (playlists.length > 0) {
+            setCustomPlaylists((prev) => {
+              const existingIds = new Set(playlists.map((p) => p.id));
+              return [...playlists, ...prev.filter((p) => !existingIds.has(p.id))];
+            });
+          }
+        } catch {
+          // ignore initial auto-sync error; user can manually sync from Hub
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Run initial search once backend detection finishes
@@ -606,18 +649,44 @@ export function App() {
           } else if (svc === 'radio') {
             setSearchResults(await searchRadioDirect(q, 15));
           } else if (svc === 'youtube') {
-            if (youtubeApiKey.trim()) {
+            if (connection.youtubeAccessToken) {
+              try {
+                setSearchResults(
+                  await searchYouTubeWithAccessToken(q, connection.youtubeAccessToken, 15),
+                );
+              } catch (ytErr) {
+                if (ytErr instanceof Error && ytErr.message === 'YT_AUTH_EXPIRED') {
+                  clearYouTubeAuth();
+                  setConnection((prev) => ({
+                    ...prev,
+                    youtubeAccessToken: null,
+                    youtubeUser: null,
+                    youtubeExpiresAt: null,
+                  }));
+                  throw new Error(
+                    settings.language === 'ko'
+                      ? 'YouTube 로그인 세션이 만료되었습니다. [연동 / 가져오기]에서 다시 연결해주세요.'
+                      : 'YouTube session expired. Please reconnect in Connect.',
+                  );
+                }
+                throw ytErr;
+              }
+            } else if (youtubeApiKey.trim()) {
               setSearchResults(await searchYouTubeWithApiKey(q, youtubeApiKey, 15));
             } else {
               setSearchResults([]);
               setSearchError(
-                '웹 모드에서 YouTube 키워드 검색을 쓰려면 [연동 / 가져오기]에서 YouTube API 키를 입력하거나, Apple Music / Live Radio를 이용하세요.',
+                settings.language === 'ko'
+                  ? '웹 모드에서 YouTube 검색을 쓰려면 [연동 / 가져오기]에서 Google YouTube 계정 연동 또는 API 키를 입력하세요.'
+                  : 'Connect your YouTube account or enter an API key in Connect to search YouTube in Web Mode.',
               );
             }
           } else {
             setSearchResults([]);
             setSearchError(
-              'SoundCloud 검색/재생은 로컬 서버(start_ipod.bat)에서 지원됩니다.',
+              settings.language === 'ko'
+                ? 'SoundCloud 검색/재생은 로컬 서버(start_ipod.bat)에서 지원됩니다.'
+                : 'SoundCloud search/streaming requires the local server (start_ipod.bat).',
             );
           }
         }
@@ -629,7 +698,14 @@ export function App() {
         setIsSearching(false);
       }
     },
-    [connection.backendOnline, searchQuery, searchService, youtubeApiKey],
+    [
+      connection.backendOnline,
+      connection.youtubeAccessToken,
+      searchQuery,
+      searchService,
+      settings.language,
+      youtubeApiKey,
+    ],
   );
 
   useEffect(() => {
@@ -637,11 +713,20 @@ export function App() {
     initialSearchDoneRef.current = true;
     if (connection.backendOnline) {
       runSearch('city pop', 'youtube', true);
+    } else if (connection.youtubeAccessToken || youtubeApiKey.trim()) {
+      setSearchService('youtube');
+      runSearch('city pop', 'youtube', false);
     } else {
       setSearchService('apple');
       runSearch('city pop', 'apple', false);
     }
-  }, [backendChecked, connection.backendOnline, runSearch]);
+  }, [
+    backendChecked,
+    connection.backendOnline,
+    connection.youtubeAccessToken,
+    runSearch,
+    youtubeApiKey,
+  ]);
 
   // Wake handler for any Click Wheel touch
   const handleAnyInteraction = useCallback((): boolean => {
@@ -874,6 +959,48 @@ export function App() {
       spotifyAccessToken: null,
       spotifyUser: null,
       spotifyExpiresAt: null,
+    }));
+  }, []);
+
+  const handleSyncYouTube = useCallback(async () => {
+    if (!connection.youtubeAccessToken) return { tracks: 0, playlists: 0 };
+    try {
+      const { tracks, playlists } = await fetchYouTubeLibrary(connection.youtubeAccessToken);
+      setCustomTracks((prev) => {
+        const existing = new Set(prev.map((tr) => tr.id));
+        return [...tracks.filter((tr) => !existing.has(tr.id)), ...prev];
+      });
+      setCustomPlaylists((prev) => {
+        const existingIds = new Set(playlists.map((p) => p.id));
+        return [...playlists, ...prev.filter((p) => !existingIds.has(p.id))];
+      });
+      return { tracks: tracks.length, playlists: playlists.length };
+    } catch (err) {
+      if (err instanceof Error && err.message === 'YT_AUTH_EXPIRED') {
+        clearYouTubeAuth();
+        setConnection((prev) => ({
+          ...prev,
+          youtubeAccessToken: null,
+          youtubeUser: null,
+          youtubeExpiresAt: null,
+        }));
+        throw new Error(
+          settings.language === 'ko'
+            ? 'YouTube 로그인 세션이 만료되었습니다. 다시 연결해주세요.'
+            : 'YouTube session expired. Please reconnect.',
+        );
+      }
+      throw err;
+    }
+  }, [connection.youtubeAccessToken, settings.language]);
+
+  const handleDisconnectYouTube = useCallback(() => {
+    clearYouTubeAuth();
+    setConnection((prev) => ({
+      ...prev,
+      youtubeAccessToken: null,
+      youtubeUser: null,
+      youtubeExpiresAt: null,
     }));
   }, []);
 
@@ -1328,7 +1455,9 @@ export function App() {
       } else if (ch === '__online__') {
         const q = ipodSearchQuery.trim() || 'city pop';
         const targetSvc: 'youtube' | 'apple' =
-          connection.backendOnline || youtubeApiKey.trim() ? 'youtube' : 'apple';
+          connection.backendOnline || connection.youtubeAccessToken || youtubeApiKey.trim()
+            ? 'youtube'
+            : 'apple';
         setSearchService(targetSvc);
         setSearchQuery(q);
         openServiceHub('search');
@@ -1339,6 +1468,7 @@ export function App() {
     },
     [
       connection.backendOnline,
+      connection.youtubeAccessToken,
       ipodSearchQuery,
       openKeyboardPopup,
       openServiceHub,
@@ -2022,6 +2152,8 @@ export function App() {
               onUpdateSettings={updateSettings}
               onSyncSpotify={handleSyncSpotify}
               onDisconnectSpotify={handleDisconnectSpotify}
+              onSyncYouTube={handleSyncYouTube}
+              onDisconnectYouTube={handleDisconnectYouTube}
               strings={strings}
               onOpenSearchCoverFlow={openSearchCoverFlow}
               youtubeApiKey={youtubeApiKey}
@@ -2069,6 +2201,8 @@ export function App() {
               onUpdateSettings={updateSettings}
               onSyncSpotify={handleSyncSpotify}
               onDisconnectSpotify={handleDisconnectSpotify}
+              onSyncYouTube={handleSyncYouTube}
+              onDisconnectYouTube={handleDisconnectYouTube}
               strings={strings}
               isMobileSheet
               onClose={() => setMobileHubOpen(false)}

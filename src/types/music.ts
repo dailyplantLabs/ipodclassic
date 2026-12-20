@@ -99,6 +99,10 @@ export interface ServiceConnectionState {
   spotifyAccessToken: string | null;
   spotifyUser: string | null;
   spotifyExpiresAt: number | null;
+  youtubeClientId: string;
+  youtubeAccessToken: string | null;
+  youtubeUser: string | null;
+  youtubeExpiresAt: number | null;
 }
 
 export interface PlaybackState {
