@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { MusicNotes, SpeakerHigh, SpeakerLow, SpeakerX, Star } from '@phosphor-icons/react';
 import type { EQPreset, PlaybackState } from '../../types/music';
-import { SERVICE_META } from '../../data/starterLibrary';
 import { EQ_LABELS, type I18nStrings } from '../../i18n/strings';
 
 export type NowPlayingOverlayMode = 'progress' | 'scrub' | 'rating' | 'info';
@@ -116,9 +115,9 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
         </span>
         <span
           className="max-w-[68%] truncate rounded px-1.5 py-[1px] text-[8.5px] font-extrabold text-white"
-          style={{ backgroundColor: customBadgeColor || SERVICE_META[currentTrack.service].color }}
+          style={{ backgroundColor: customBadgeColor || '#0f766e' }}
         >
-          {bridgeLabel || SERVICE_META[currentTrack.service].label}
+          {bridgeLabel || strings.externalModeBadge}
         </span>
       </div>
 
@@ -129,7 +128,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
           <div className="grid grid-cols-[62px_1fr] gap-y-1">
             <span className="text-zinc-500">{strings.source}</span>
             <span className="truncate font-semibold">
-              {externalMode ? bridgeLabel || currentTrack.artist : SERVICE_META[currentTrack.service].label}
+              {bridgeLabel || currentTrack.artist || strings.externalModeBadge}
             </span>
             <span className="text-zinc-500">{strings.engine}</span>
             <span className="truncate font-semibold">

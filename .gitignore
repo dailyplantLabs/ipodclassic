@@ -8,4 +8,5 @@ server/__pycache__/
 Thumbs.db
 *.log
 native-shell/android/.gradle/
+native-shell/android/.kotlin/
 native-shell/android/app/build/

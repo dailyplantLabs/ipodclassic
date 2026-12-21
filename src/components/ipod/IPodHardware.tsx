@@ -1,8 +1,7 @@
 import React from 'react';
 import { ClickWheel } from './ClickWheel';
 import { StatusBar } from './StatusBar';
-import type { BrightnessLevel, HapticLevel, IPodTheme, StreamingService } from '../../types/music';
-import { SERVICE_META } from '../../data/starterLibrary';
+import type { BrightnessLevel, HapticLevel, IPodTheme } from '../../types/music';
 
 interface IPodHardwareProps {
   theme: IPodTheme;
@@ -14,11 +13,10 @@ interface IPodHardwareProps {
   statusTitle: string;
   isPlaying: boolean;
   hasTrack: boolean;
-  activeService?: StreamingService | null;
+  activeBadgeText?: string | null;
+  activeBadgeColor?: string | null;
   isSleeping?: boolean;
   isBacklightDimmed?: boolean;
-  showMobileHubButton?: boolean;
-  hubButtonLabel?: string;
   lcdToast?: string | null;
   onScroll: (dir: 1 | -1) => void;
   onMenu: () => void;
@@ -31,7 +29,6 @@ interface IPodHardwareProps {
   onPrev: () => void;
   onSeekHold?: (dir: 1 | -1) => void;
   onAnyInteraction?: () => boolean;
-  onOpenMobileHub?: () => void;
   children: React.ReactNode;
 }
 
@@ -45,11 +42,10 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
   statusTitle,
   isPlaying,
   hasTrack,
-  activeService,
+  activeBadgeText,
+  activeBadgeColor,
   isSleeping = false,
   isBacklightDimmed = false,
-  showMobileHubButton = false,
-  hubButtonLabel = 'Service Hub',
   lcdToast = null,
   onScroll,
   onMenu,
@@ -62,11 +58,8 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
   onPrev,
   onSeekHold,
   onAnyInteraction,
-  onOpenMobileHub,
   children,
 }) => {
-  const isDarkBody = theme === 'black' || theme === 'u2';
-
   return (
     <div className="relative flex h-[100dvh] w-full flex-col items-center md:h-auto md:w-auto">
       {/* Main iPod Classic Chassis — Clean solid matte finish (no HOLD, no engraving, no gradients) */}
@@ -89,7 +82,8 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
               title={statusTitle}
               isPlaying={isPlaying}
               hasTrack={hasTrack}
-              activeService={activeService}
+              activeBadgeText={activeBadgeText}
+              activeBadgeColor={activeBadgeColor}
               batteryLevel={batteryLevel}
               batteryCharging={batteryCharging}
             />
@@ -137,33 +131,6 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
           onSeekHold={onSeekHold}
           onAnyInteraction={onAnyInteraction}
         />
-
-        {/* Optional Mobile Quick Hub Pill (OFF by default — controlled in Settings) */}
-        {showMobileHubButton && onOpenMobileHub && (
-          <div className="flex justify-center pt-1 pb-1 md:hidden">
-            <button
-              type="button"
-              onClick={onOpenMobileHub}
-              className={`flex cursor-pointer items-center gap-2 rounded-full border px-4 py-1.5 text-[10.5px] font-bold tracking-[0.04em] transition-transform active:scale-95 ${
-                isDarkBody
-                  ? 'border-white/15 bg-black/40 text-zinc-200'
-                  : 'border-zinc-500/30 bg-white/45 text-zinc-800'
-              }`}
-              aria-label="Open Streaming Service Hub"
-            >
-              <span className="flex items-center gap-1">
-                {(['youtube', 'spotify', 'soundcloud', 'apple'] as const).map((svc) => (
-                  <span
-                    key={svc}
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: SERVICE_META[svc].color }}
-                  />
-                ))}
-              </span>
-              <span>{hubButtonLabel}</span>
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

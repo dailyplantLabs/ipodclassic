@@ -1,13 +1,12 @@
 import React from 'react';
 import { Lightning, Pause, Play } from '@phosphor-icons/react';
-import type { StreamingService } from '../../types/music';
-import { SERVICE_META } from '../../data/starterLibrary';
 
 interface StatusBarProps {
   title: string;
   isPlaying: boolean;
   hasTrack: boolean;
-  activeService?: StreamingService | null;
+  activeBadgeText?: string | null;
+  activeBadgeColor?: string | null;
   batteryLevel?: number;
   batteryCharging?: boolean;
 }
@@ -16,7 +15,8 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   title,
   isPlaying,
   hasTrack,
-  activeService,
+  activeBadgeText,
+  activeBadgeColor,
   batteryLevel = 0.85,
   batteryCharging = false,
 }) => {
@@ -33,12 +33,12 @@ export const StatusBar: React.FC<StatusBarProps> = ({
 
       {/* Right: Mini service pill + play/pause + real battery gauge */}
       <div className="flex shrink-0 items-center gap-1.5">
-        {activeService && (
+        {activeBadgeText && (
           <span
             className="rounded px-1 py-[1px] text-[8.5px] font-extrabold tracking-tight text-white"
-            style={{ backgroundColor: SERVICE_META[activeService].color }}
+            style={{ backgroundColor: activeBadgeColor || '#0f766e' }}
           >
-            {SERVICE_META[activeService].shortLabel}
+            {activeBadgeText}
           </span>
         )}
         {hasTrack && (

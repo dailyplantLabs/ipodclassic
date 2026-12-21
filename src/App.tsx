@@ -13,6 +13,7 @@ import type {
 } from './types/music';
 import {
   EXTERNAL_MUSIC_APPS,
+  findExternalAppByPackage,
   mapPackageToColor,
 } from './data/externalApps';
 import {
@@ -36,6 +37,17 @@ import { usePwaInstall } from './hooks/usePwaInstall';
 import { getThemeTokens } from './theme/themeTokens';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
+const LEGACY_DEMO_KEYS = [
+  'ipod_classic_custom_tracks_v1',
+  'ipod_classic_custom_playlists_v1',
+  'ipod_classic_ratings_v1',
+  'ipod_classic_onthego_v1',
+  'ipod_spotify_auth_v1',
+  'ipod_spotify_client_id',
+  'ipod_youtube_auth_v1',
+  'ipod_youtube_client_id',
+  'ipod_yt_api_key_v1',
+];
 
 const DEFAULT_SETTINGS: IPodSettings = {
   theme: 'silver',
@@ -147,6 +159,17 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
   }, [settings]);
+
+  // One-time cleanup of legacy demo/streaming localStorage entries
+  useEffect(() => {
+    try {
+      for (const key of LEGACY_DEMO_KEYS) {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore storage access errors
+    }
+  }, []);
 
   // Keep mobile browser status bar / chrome color matched to selected iPod finish
   useEffect(() => {
@@ -294,6 +317,11 @@ export function App() {
     () => mapPackageToColor(externalMedia?.packageName),
     [externalMedia?.packageName],
   );
+
+  const activeBadgeText = useMemo(() => {
+    if (!externalMedia?.active) return null;
+    return findExternalAppByPackage(externalMedia.packageName)?.shortLabel || 'APP';
+  }, [externalMedia?.active, externalMedia?.packageName]);
 
   // External transport actions
   const handleTransportPlayPause = useCallback(() => {
@@ -984,10 +1012,10 @@ export function App() {
             )}
             isPlaying={displayPlayback.isPlaying}
             hasTrack={Boolean(displayPlayback.currentTrack)}
-            activeService={displayPlayback.currentTrack?.service}
+            activeBadgeText={activeBadgeText}
+            activeBadgeColor={activeBadgeColor}
             isSleeping={isSleeping}
             isBacklightDimmed={isBacklightDimmed}
-            showMobileHubButton={false}
             lcdToast={lcdToast}
             onScroll={handleScroll}
             onMenu={popScreen}

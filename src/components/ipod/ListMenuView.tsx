@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CaretRight, MusicNotes, SpeakerHigh } from '@phosphor-icons/react';
-import type { StreamingService } from '../../types/music';
-import { SERVICE_META } from '../../data/starterLibrary';
 
 export interface ListMenuRow {
   id: string;
@@ -9,7 +7,6 @@ export interface ListMenuRow {
   subtitle?: string;
   artwork?: string;
   subValue?: string;
-  service?: StreamingService;
   badgeText?: string;
   badgeColor?: string;
   hasArrow?: boolean;
@@ -118,16 +115,16 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                       className={isSelected ? 'text-white' : 'text-sky-600'}
                     />
                   )}
-                  {(row.badgeText || row.service) && (
+                  {row.badgeText && (
                     <span
                       className="rounded px-1 py-[0.5px] text-[8px] font-extrabold text-white"
                       style={{
                         backgroundColor: isSelected
                           ? 'rgba(255,255,255,0.28)'
-                          : row.badgeColor || (row.service ? SERVICE_META[row.service].color : '#52525b'),
+                          : row.badgeColor || '#52525b',
                       }}
                     >
-                      {row.badgeText || (row.service ? SERVICE_META[row.service].shortLabel : '')}
+                      {row.badgeText}
                     </span>
                   )}
                   {row.hasArrow && (
@@ -153,16 +150,16 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
               } ${isBlinking ? 'ipod-blink' : ''}`}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                {(row.badgeText || row.service) && (
+                {row.badgeText && (
                   <span
                     className="shrink-0 rounded px-1 py-[0.5px] text-[8.5px] font-extrabold text-white"
                     style={{
                       backgroundColor: isSelected
                         ? 'rgba(255,255,255,0.28)'
-                        : row.badgeColor || (row.service ? SERVICE_META[row.service].color : '#52525b'),
+                        : row.badgeColor || '#52525b',
                     }}
                   >
-                    {row.badgeText || (row.service ? SERVICE_META[row.service].shortLabel : '')}
+                    {row.badgeText}
                   </span>
                 )}
                 <span className="truncate">{row.label}</span>
