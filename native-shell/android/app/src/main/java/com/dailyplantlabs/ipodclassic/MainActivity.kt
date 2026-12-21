@@ -8,13 +8,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -35,15 +32,15 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.Settings
-import android.text.InputType
 import android.util.Base64
 import android.util.TypedValue
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -51,12 +48,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -64,9 +57,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -74,8 +64,6 @@ import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -98,25 +86,8 @@ class BackgroundWebView(context: Context) : WebView(context) {
 }
 
 class MainActivity : AppCompatActivity() {
-    data class SiteBookmark(val name: String, val url: String)
-
     companion object {
         private val HOME_URL: String get() = BuildConfig.DEFAULT_START_URL
-        private const val PREFS_NAME = "ipod_universal_shell"
-        private const val KEY_BOOKMARKS = "bookmarks"
-        private const val KEY_ALLOWED_HOSTS = "allowed_bridge_hosts"
-        private const val KEY_LAST_URL = "last_url"
-        private const val KEY_HIDE_STATUS_BAR = "hide_status_bar"
-        private const val EXTRA_SHORTCUT_URL = "shortcut_url"
-
-        private val NOTIF_PRESETS = listOf(
-            "custom" to "기본/커스텀",
-            "music" to "음표",
-            "play" to "재생 버튼",
-            "headphones" to "헤드폰",
-            "radio" to "라디오",
-            "star" to "별"
-        )
 
         private val KNOWN_MUSIC_APPS = listOf(
             "YouTube Music" to "com.google.android.apps.youtube.music",
@@ -130,7 +101,7 @@ class MainActivity : AppCompatActivity() {
             "SoundCloud" to "com.soundcloud.android"
         )
 
-        private fun defaultAllowedHosts(): Set<String> {
+        private fun parseAllowedHosts(): Set<String> {
             return BuildConfig.DEFAULT_ALLOWED_HOSTS
                 .split(",")
                 .map { it.trim().lowercase() }
@@ -139,7 +110,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private lateinit var prefs: SharedPreferences
+    private val allowedHosts: Set<String> by lazy { parseAllowedHosts() }
     private lateinit var rootLayout: FrameLayout
     private lateinit var webView: BackgroundWebView
     @Volatile
@@ -150,31 +121,89 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioManager: AudioManager
     private lateinit var vibrator: Vibrator
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var batteryReceiverRegistered = false
+    private var volumeObserverRegistered = false
     private var mediaReceiverRegistered = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var suppressNextVolumeEcho = false
     private var lastVolumeSent = -1f
     private var currentMainUrl: String = BuildConfig.DEFAULT_START_URL
-    private var lastThreeFingerAt = 0L
-    private var switcherDialog: AlertDialog? = null
 
     private var lastPlaybackPlaying = false
     private var lastPlaybackTitle = ""
     private var lastPlaybackArtist = ""
     private var lastPlaybackAlbum = ""
 
-    private var pendingShortcutName: String = ""
-    private var pendingShortcutUrl: String = ""
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermissionRequest: PermissionRequest? = null
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+
     private val mediaIoExecutor = Executors.newSingleThreadExecutor()
     private var localMediaServer: LocalMediaServer? = null
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        if (!BuildConfig.FEAT_DEVICE_ALBUM) return@registerForActivityResult
         pushMediaPermissionEvent()
         if (hasMediaPermissions()) {
             pushDeviceMediaLibrary()
+        }
+    }
+
+    private val cameraMicPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        val req = pendingPermissionRequest
+        pendingPermissionRequest = null
+        if (req == null) return@registerForActivityResult
+        val grantList = mutableListOf<String>()
+        for (res in req.resources) {
+            when (res) {
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        grantList.add(res)
+                    }
+                }
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        grantList.add(res)
+                    }
+                }
+            }
+        }
+        mainHandler.post {
+            try {
+                if (grantList.isNotEmpty()) {
+                    req.grant(grantList.toTypedArray())
+                } else {
+                    req.deny()
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val origin = pendingGeoOrigin
+        val cb = pendingGeoCallback
+        pendingGeoOrigin = null
+        pendingGeoCallback = null
+        if (cb == null || origin == null) return@registerForActivityResult
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        mainHandler.post {
+            try {
+                cb.invoke(origin, granted, false)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -212,7 +241,7 @@ class MainActivity : AppCompatActivity() {
 
     private val externalProgressRunnable = object : Runnable {
         override fun run() {
-            if (activityDestroyed || !isUiInForeground()) return
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || activityDestroyed || !isUiInForeground()) return
             val ctrl = activeExternalController
             val state = ctrl?.playbackState?.state
             if (ctrl != null && (state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING)) {
@@ -256,37 +285,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pickNotifImageLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri == null) return@registerForActivityResult
-        try {
-            val scaled = decodeScaledBitmap(uri, 256)
-            if (scaled != null) {
-                val outFile = File(filesDir, MediaPlaybackService.NOTIF_LARGE_FILE)
-                FileOutputStream(outFile).use { fos ->
-                    scaled.compress(Bitmap.CompressFormat.PNG, 95, fos)
-                }
-                scaled.recycle()
-                refreshActiveNotification()
-                Toast.makeText(this, "알림창 이미지가 변경되었습니다", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "이미지를 불러올 수 없습니다", Toast.LENGTH_SHORT).show()
-            }
-        } catch (_: Exception) {
-            Toast.makeText(this, "이미지 저장에 실패했습니다", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private val pickShortcutImageLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        val name = pendingShortcutName.ifBlank { BuildConfig.DEFAULT_APP_NAME }
-        val url = pendingShortcutUrl.ifBlank { currentMainUrl }
-        val iconBmp = if (uri != null) decodeScaledBitmap(uri, 256) else null
-        pinCustomShortcut(name, url, iconBmp)
-    }
-
     private val mediaActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val action = intent?.getStringExtra(MediaPlaybackService.EXTRA_MEDIA_ACTION) ?: return
@@ -315,16 +313,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLogger.install(this)
-        prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.contains(KEY_ALLOWED_HOSTS)) {
-            prefs.edit().putStringSet(KEY_ALLOWED_HOSTS, defaultAllowedHosts()).apply()
-        }
 
-        val shortcutUrl = intent?.getStringExtra(EXTRA_SHORTCUT_URL)?.takeIf { it.isNotBlank() }
-        val initialUrl = shortcutUrl
-            ?: prefs.getString(KEY_LAST_URL, HOME_URL)?.takeIf { it.isNotBlank() }
-            ?: HOME_URL
-        currentMainUrl = initialUrl
+        // Start URL is strictly locked to the value baked in by the APK Builder
+        currentMainUrl = HOME_URL
+
+        if (BuildConfig.FEAT_KEEP_SCREEN_ON) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
 
         WindowCompat.setDecorFitsSystemWindows(window, !isStatusBarHidden())
         window.decorView.setBackgroundColor(Color.parseColor("#d4d7dc"))
@@ -343,8 +338,12 @@ class MainActivity : AppCompatActivity() {
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#d4d7dc"))
         }
-        localMediaServer = LocalMediaServer(applicationContext).also { it.start() }
-        webView = createWebView(initialUrl)
+
+        if (BuildConfig.FEAT_DEVICE_ALBUM) {
+            localMediaServer = LocalMediaServer(applicationContext).also { it.start() }
+        }
+
+        webView = createWebView(HOME_URL)
         rootLayout.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -360,39 +359,49 @@ class MainActivity : AppCompatActivity() {
             mainHandler.postDelayed({ showCrashReportDialog(log) }, 600)
         }
 
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        ContextCompat.registerReceiver(
-            this,
-            mediaActionReceiver,
-            IntentFilter(MediaPlaybackService.broadcastAction(this)),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        mediaReceiverRegistered = true
-        ContextCompat.registerReceiver(
-            this,
-            externalListenerChangedReceiver,
-            IntentFilter(ExternalMediaListenerService.listenerChangedAction(this)),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
-        externalListenerReceiverRegistered = true
-        contentResolver.registerContentObserver(
-            Settings.System.CONTENT_URI,
-            true,
-            volumeObserver
-        )
-        startExternalMediaMonitoring()
+        if (BuildConfig.FEAT_SYSTEM_BRIDGE) {
+            registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryReceiverRegistered = true
+            contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                volumeObserver
+            )
+            volumeObserverRegistered = true
+        }
 
-        // Request notification permission once on Android 13+ so lock-screen controls appear
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                ActivityCompat.requestPermissions(
-                    this,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    100
-                )
+        if (BuildConfig.FEAT_BACKGROUND_AUDIO) {
+            ContextCompat.registerReceiver(
+                this,
+                mediaActionReceiver,
+                IntentFilter(MediaPlaybackService.broadcastAction(this)),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            mediaReceiverRegistered = true
+
+            // Request notification permission once on Android 13+ so lock-screen controls appear
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                        100
+                    )
+                }
             }
+        }
+
+        if (BuildConfig.FEAT_EXTERNAL_REMOTE) {
+            ContextCompat.registerReceiver(
+                this,
+                externalListenerChangedReceiver,
+                IntentFilter(ExternalMediaListenerService.listenerChangedAction(this)),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            externalListenerReceiverRegistered = true
+            startExternalMediaMonitoring()
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -421,8 +430,9 @@ class MainActivity : AppCompatActivity() {
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                setGeolocationEnabled(BuildConfig.FEAT_GEOLOCATION)
             }
-            // Persist first- and third-party cookies so YouTube Premium session cookies work inside IFrame embeds
+            // Persist first- and third-party cookies for embedded web sessions
             val cookieManager = CookieManager.getInstance()
             cookieManager.setAcceptCookie(true)
             cookieManager.setAcceptThirdPartyCookies(this, true)
@@ -433,6 +443,10 @@ class MainActivity : AppCompatActivity() {
                     filePathCallback: ValueCallback<Array<Uri>>?,
                     fileChooserParams: FileChooserParams?
                 ): Boolean {
+                    if (!BuildConfig.FEAT_FILE_PICKER) {
+                        filePathCallback?.onReceiveValue(null)
+                        return false
+                    }
                     this@MainActivity.filePathCallback?.onReceiveValue(null)
                     this@MainActivity.filePathCallback = filePathCallback
                     val accept = fileChooserParams?.acceptTypes
@@ -450,12 +464,112 @@ class MainActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
                     return try {
-                        webFileChooserLauncher.launch(Intent.createChooser(intent, "앨범에서 선택"))
+                        webFileChooserLauncher.launch(Intent.createChooser(intent, "파일 선택"))
                         true
                     } catch (_: Exception) {
                         this@MainActivity.filePathCallback?.onReceiveValue(null)
                         this@MainActivity.filePathCallback = null
                         false
+                    }
+                }
+
+                override fun onPermissionRequest(request: PermissionRequest?) {
+                    if (request == null) return
+                    if (!BuildConfig.FEAT_CAMERA_MIC) {
+                        mainHandler.post {
+                            try {
+                                request.deny()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        return
+                    }
+                    val neededPerms = mutableListOf<String>()
+                    val supportedResources = mutableListOf<String>()
+                    for (res in request.resources) {
+                        when (res) {
+                            PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                                supportedResources.add(res)
+                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA)
+                                    != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    neededPerms.add(Manifest.permission.CAMERA)
+                                }
+                            }
+                            PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                                supportedResources.add(res)
+                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
+                                    != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    neededPerms.add(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        }
+                    }
+                    if (supportedResources.isEmpty()) {
+                        mainHandler.post {
+                            try {
+                                request.deny()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        return
+                    }
+                    if (neededPerms.isEmpty()) {
+                        mainHandler.post {
+                            try {
+                                request.grant(supportedResources.toTypedArray())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    } else {
+                        pendingPermissionRequest?.let { old ->
+                            try {
+                                old.deny()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        pendingPermissionRequest = request
+                        mainHandler.post {
+                            cameraMicPermissionLauncher.launch(neededPerms.distinct().toTypedArray())
+                        }
+                    }
+                }
+
+                override fun onGeolocationPermissionsShowPrompt(
+                    origin: String?,
+                    callback: GeolocationPermissions.Callback?
+                ) {
+                    if (origin == null || callback == null) return
+                    if (!BuildConfig.FEAT_GEOLOCATION) {
+                        callback.invoke(origin, false, false)
+                        return
+                    }
+                    val hasFine = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACCESS_FINE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val hasCoarse = ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasFine || hasCoarse) {
+                        callback.invoke(origin, true, false)
+                    } else {
+                        pendingGeoCallback?.let { old ->
+                            try {
+                                old.invoke(pendingGeoOrigin, false, false)
+                            } catch (_: Exception) {
+                            }
+                        }
+                        pendingGeoOrigin = origin
+                        pendingGeoCallback = callback
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
                     }
                 }
             }
@@ -475,18 +589,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (!url.isNullOrBlank()) {
                         currentMainUrl = url
-                        prefs.edit().putString(KEY_LAST_URL, url).apply()
                     }
                     if (isBridgeAllowed(currentMainUrl)) {
-                        pushVolumeEvent()
-                        pushBatteryEvent(null)
-                        pushExternalMediaAccessEvent()
-                        pushExternalMediaState(force = true)
-                        pushExternalQueueState(force = true)
-                        pushMediaPermissionEvent()
-                        if (hasMediaPermissions()) {
-                            pushDeviceMediaLibrary()
-                        }
+                        syncAllEnabledFeatures()
                     }
                 }
 
@@ -499,6 +604,9 @@ class MainActivity : AppCompatActivity() {
                     if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "data" || scheme == "blob") {
                         return false
                     }
+                    if (!BuildConfig.FEAT_EXTERNAL_LINKS) {
+                        return true
+                    }
                     return try {
                         startActivity(Intent(Intent.ACTION_VIEW, uri))
                         true
@@ -507,8 +615,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Without this override, a crashed/killed WebView renderer (e.g. media decoder
-                // crash or low-memory kill while streaming) terminates the WHOLE app process.
+                // Without this override, a crashed/killed WebView renderer terminates the WHOLE app process.
                 override fun onRenderProcessGone(
                     view: WebView?,
                     detail: RenderProcessGoneDetail?
@@ -525,6 +632,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             loadUrl(startUrl)
+        }
+    }
+
+    private fun syncAllEnabledFeatures() {
+        if (BuildConfig.FEAT_SYSTEM_BRIDGE) {
+            pushVolumeEvent()
+            pushBatteryEvent(null)
+        }
+        if (BuildConfig.FEAT_EXTERNAL_REMOTE) {
+            pushExternalMediaAccessEvent()
+            pushExternalMediaState(force = true)
+            pushExternalQueueState(force = true)
+        }
+        if (BuildConfig.FEAT_DEVICE_ALBUM) {
+            pushMediaPermissionEvent()
+            if (hasMediaPermissions()) {
+                pushDeviceMediaLibrary()
+            }
         }
     }
 
@@ -545,7 +670,7 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         appliedPlaybackKey = ""
-        webView = createWebView(currentMainUrl)
+        webView = createWebView(HOME_URL)
         rootLayout.addView(
             webView,
             FrameLayout.LayoutParams(
@@ -555,7 +680,7 @@ class MainActivity : AppCompatActivity() {
         )
         Toast.makeText(
             this,
-            if (tooFrequent) "재생 엔진이 반복 종료되어 다시 시작했습니다" else "재생 엔진을 다시 시작했습니다",
+            if (tooFrequent) "엔진이 반복 종료되어 다시 시작했습니다" else "엔진을 다시 시작했습니다",
             Toast.LENGTH_SHORT
         ).show()
     }
@@ -600,7 +725,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyPlaybackState() {
-        if (activityDestroyed) return
+        if (!BuildConfig.FEAT_BACKGROUND_AUDIO || activityDestroyed) return
         val hasTrack = lastPlaybackTitle.isNotBlank()
         webView.keepAliveInBackground = lastPlaybackPlaying || hasTrack
         val key = "$lastPlaybackPlaying|$lastPlaybackTitle|$lastPlaybackArtist|$lastPlaybackAlbum"
@@ -626,26 +751,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        val shortcutUrl = intent.getStringExtra(EXTRA_SHORTCUT_URL)?.takeIf { it.isNotBlank() }
-        if (shortcutUrl != null) {
-            loadSite(shortcutUrl)
-        }
-    }
-
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN && ev.pointerCount >= 3) {
-            val now = System.currentTimeMillis()
-            if (now - lastThreeFingerAt > 700) {
-                lastThreeFingerAt = now
-                mainHandler.post { showSiteSwitcherDialog() }
-            }
-        }
-        return super.dispatchTouchEvent(ev)
-    }
-
     override fun onPause() {
         mainHandler.removeCallbacks(externalProgressRunnable)
         try {
@@ -660,12 +765,16 @@ class MainActivity : AppCompatActivity() {
         applyImmersiveMode()
         webView.onResume()
         webView.resumeTimers()
-        startExternalMediaMonitoring()
-        pushExternalMediaState(force = true)
-        pushExternalQueueState(force = true)
-        pushMediaPermissionEvent()
-        if (hasMediaPermissions()) {
-            pushDeviceMediaLibrary()
+        if (BuildConfig.FEAT_EXTERNAL_REMOTE) {
+            startExternalMediaMonitoring()
+            pushExternalMediaState(force = true)
+            pushExternalQueueState(force = true)
+        }
+        if (BuildConfig.FEAT_DEVICE_ALBUM) {
+            pushMediaPermissionEvent()
+            if (hasMediaPermissions()) {
+                pushDeviceMediaLibrary()
+            }
         }
     }
 
@@ -680,14 +789,41 @@ class MainActivity : AppCompatActivity() {
         activityDestroyed = true
         filePathCallback?.onReceiveValue(null)
         filePathCallback = null
+        pendingPermissionRequest?.let { req ->
+            try {
+                req.deny()
+            } catch (_: Exception) {
+            }
+        }
+        pendingPermissionRequest = null
+        pendingGeoCallback?.let { cb ->
+            try {
+                cb.invoke(pendingGeoOrigin, false, false)
+            } catch (_: Exception) {
+            }
+        }
+        pendingGeoCallback = null
+        pendingGeoOrigin = null
+
         mainHandler.removeCallbacks(playbackApplyRunnable)
         stopExternalMediaMonitoring()
-        switcherDialog?.dismiss()
-        abandonAudioFocus()
-        MediaPlaybackService.stop(this)
-        try {
-            unregisterReceiver(batteryReceiver)
-        } catch (_: IllegalArgumentException) {
+        if (BuildConfig.FEAT_BACKGROUND_AUDIO) {
+            abandonAudioFocus()
+            MediaPlaybackService.stop(this)
+        }
+        if (batteryReceiverRegistered) {
+            try {
+                unregisterReceiver(batteryReceiver)
+            } catch (_: IllegalArgumentException) {
+            }
+            batteryReceiverRegistered = false
+        }
+        if (volumeObserverRegistered) {
+            try {
+                contentResolver.unregisterContentObserver(volumeObserver)
+            } catch (_: Exception) {
+            }
+            volumeObserverRegistered = false
         }
         if (mediaReceiverRegistered) {
             try {
@@ -703,7 +839,6 @@ class MainActivity : AppCompatActivity() {
             }
             externalListenerReceiverRegistered = false
         }
-        contentResolver.unregisterContentObserver(volumeObserver)
         mediaIoExecutor.shutdownNow()
         localMediaServer?.stop()
         localMediaServer = null
@@ -711,53 +846,6 @@ class MainActivity : AppCompatActivity() {
         webView.removeJavascriptInterface("IPodAndroidBridge")
         webView.destroy()
         super.onDestroy()
-    }
-
-    private fun decodeScaledBitmap(uri: Uri, targetSize: Int): Bitmap? {
-        val raw = contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream)
-        } ?: return null
-        val size = minOf(raw.width, raw.height).coerceAtLeast(1)
-        val left = (raw.width - size) / 2
-        val top = (raw.height - size) / 2
-        val square = Bitmap.createBitmap(raw, left, top, size, size)
-        val scaled = Bitmap.createScaledBitmap(square, targetSize, targetSize, true)
-        if (square != raw && square != scaled) square.recycle()
-        if (raw != scaled) raw.recycle()
-        return scaled
-    }
-
-    private fun pinCustomShortcut(name: String, url: String, customBmp: Bitmap?) {
-        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(this)) {
-            Toast.makeText(this, "이 런처는 홈 화면 바로가기 추가를 지원하지 않습니다", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            putExtra(EXTRA_SHORTCUT_URL, url)
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val icon = if (customBmp != null) {
-            IconCompat.createWithBitmap(customBmp)
-        } else {
-            IconCompat.createWithResource(this, R.mipmap.ic_launcher)
-        }
-        val shortcutId = "shortcut_${url.hashCode()}_${System.currentTimeMillis()}"
-        val info = ShortcutInfoCompat.Builder(this, shortcutId)
-            .setShortLabel(name.take(24))
-            .setLongLabel(name.take(48))
-            .setIcon(icon)
-            .setIntent(launchIntent)
-            .build()
-        ShortcutManagerCompat.requestPinShortcut(this, info, null)
-        Toast.makeText(this, "홈 화면 추가 요청을 보냈습니다: $name", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun refreshActiveNotification() {
-        if (lastPlaybackTitle.isNotBlank()) {
-            appliedPlaybackKey = ""
-            applyPlaybackState()
-        }
     }
 
     private fun requestAudioFocus() {
@@ -791,7 +879,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushMediaActionEvent(action: String) {
-        if (!isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_BACKGROUND_AUDIO || !isBridgeAllowed(currentMainUrl)) return
         val safe = when (action) {
             "toggle", "play", "pause", "next", "prev" -> action
             else -> return
@@ -809,86 +897,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun getAllowedHosts(): Set<String> {
-        return prefs.getStringSet(KEY_ALLOWED_HOSTS, defaultAllowedHosts()) ?: defaultAllowedHosts()
-    }
-
     private fun isBridgeAllowed(url: String?): Boolean {
         val host = extractHost(url) ?: return false
-        return getAllowedHosts().any { it.equals(host, ignoreCase = true) }
-    }
-
-    private fun setHostBridgeAllowed(host: String, allowed: Boolean) {
-        val updated = getAllowedHosts().toMutableSet()
-        val lower = host.lowercase()
-        if (allowed) {
-            updated.add(lower)
-        } else {
-            updated.removeAll { it.equals(lower, ignoreCase = true) }
-        }
-        prefs.edit().putStringSet(KEY_ALLOWED_HOSTS, updated).apply()
-        if (allowed) {
-            pushVolumeEvent()
-            pushBatteryEvent(null)
-            pushExternalMediaAccessEvent()
-            pushExternalMediaState(force = true)
-            pushExternalQueueState(force = true)
-            pushMediaPermissionEvent()
-            if (hasMediaPermissions()) {
-                pushDeviceMediaLibrary()
-            }
-        }
-    }
-
-    private fun normalizeUrl(raw: String): String {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return HOME_URL
-        return if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-    }
-
-    private fun loadBookmarks(): MutableList<SiteBookmark> {
-        val raw = prefs.getString(KEY_BOOKMARKS, null)
-        val list = mutableListOf<SiteBookmark>()
-        if (!raw.isNullOrBlank()) {
-            try {
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val name = obj.optString("name").trim()
-                    val url = obj.optString("url").trim()
-                    if (url.isNotEmpty()) {
-                        list.add(SiteBookmark(name.ifEmpty { url }, url))
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (list.isEmpty()) {
-            list.add(SiteBookmark(BuildConfig.DEFAULT_APP_NAME, HOME_URL))
-        }
-        return list
-    }
-
-    private fun saveBookmarks(list: List<SiteBookmark>) {
-        val arr = JSONArray()
-        for (item in list) {
-            val obj = JSONObject()
-            obj.put("name", item.name)
-            obj.put("url", item.url)
-            arr.put(obj)
-        }
-        prefs.edit().putString(KEY_BOOKMARKS, arr.toString()).apply()
-    }
-
-    private fun loadSite(rawUrl: String) {
-        val target = normalizeUrl(rawUrl)
-        currentMainUrl = target
-        prefs.edit().putString(KEY_LAST_URL, target).apply()
-        webView.loadUrl(target)
+        return allowedHosts.any { it.equals(host, ignoreCase = true) }
     }
 
     private fun dp(value: Int): Int {
@@ -899,344 +910,8 @@ class MainActivity : AppCompatActivity() {
         ).toInt()
     }
 
-    private fun showAddShortcutDialog() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-        }
-        val nameInput = EditText(this).apply {
-            hint = "아이콘 이름"
-            setText(webView.title?.trim()?.take(24)?.ifEmpty { BuildConfig.DEFAULT_APP_NAME } ?: BuildConfig.DEFAULT_APP_NAME)
-            isSingleLine = true
-        }
-        val urlInput = EditText(this).apply {
-            hint = "https://..."
-            setText(currentMainUrl)
-            isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        layout.addView(TextView(this).apply { text = "홈 화면 이름"; textSize = 12f })
-        layout.addView(nameInput)
-        layout.addView(TextView(this).apply { text = "열릴 URL"; textSize = 12f; setPadding(0, dp(8), 0, 0) })
-        layout.addView(urlInput)
-
-        AlertDialog.Builder(this)
-            .setTitle("홈 화면 커스텀 아이콘 추가")
-            .setView(layout)
-            .setPositiveButton("갤러리 아이콘 선택") { _, _ ->
-                pendingShortcutName = nameInput.text.toString().trim().ifEmpty { BuildConfig.DEFAULT_APP_NAME }
-                pendingShortcutUrl = normalizeUrl(urlInput.text.toString())
-                pickShortcutImageLauncher.launch("image/*")
-            }
-            .setNeutralButton("기본 아이콘으로 추가") { _, _ ->
-                val name = nameInput.text.toString().trim().ifEmpty { BuildConfig.DEFAULT_APP_NAME }
-                val url = normalizeUrl(urlInput.text.toString())
-                pinCustomShortcut(name, url, null)
-            }
-            .setNegativeButton("취소", null)
-            .show()
-    }
-
-    private fun showSiteSwitcherDialog() {
-        switcherDialog?.dismiss()
-        val currentHost = extractHost(currentMainUrl)
-        val rootScroll = ScrollView(this)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(10))
-        }
-        rootScroll.addView(container)
-
-        // URL input row
-        val urlRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-        val urlInput = EditText(this).apply {
-            setText(currentMainUrl)
-            hint = "https://example.com"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val goBtn = Button(this).apply {
-            text = "이동"
-            setOnClickListener {
-                loadSite(urlInput.text.toString())
-                switcherDialog?.dismiss()
-            }
-        }
-        urlRow.addView(urlInput)
-        urlRow.addView(goBtn)
-        container.addView(urlRow)
-
-        // Navigation controls row
-        val navRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        fun navButton(label: String, enabled: Boolean = true, action: () -> Unit): Button {
-            return Button(this).apply {
-                text = label
-                isEnabled = enabled
-                textSize = 11f
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    action()
-                    switcherDialog?.dismiss()
-                }
-            }
-        }
-        navRow.addView(navButton("← 뒤로", webView.canGoBack()) { webView.goBack() })
-        navRow.addView(navButton("→ 앞으로", webView.canGoForward()) { webView.goForward() })
-        navRow.addView(navButton("↻ 새로고침") { webView.reload() })
-        navRow.addView(navButton("홈") { loadSite(HOME_URL) })
-        container.addView(navRow)
-
-        // Security allowlist toggle for current domain
-        if (currentHost != null) {
-            val bridgeSwitch = Switch(this).apply {
-                text = "네이티브 브릿지 허용 ($currentHost)"
-                textSize = 13f
-                isChecked = isBridgeAllowed(currentMainUrl)
-                setPadding(0, dp(4), 0, dp(8))
-                setOnCheckedChangeListener { _, checked ->
-                    setHostBridgeAllowed(currentHost, checked)
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (checked) "$currentHost 브릿지 허용됨" else "$currentHost 브릿지 차단됨",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-            container.addView(bridgeSwitch)
-        }
-
-        // App & Notification Customization section
-        container.addView(TextView(this).apply {
-            text = "앱 · 알림창 꾸미기"
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            setPadding(0, dp(10), 0, dp(4))
-        })
-
-        val statusBarSwitch = Switch(this).apply {
-            text = "상단 상태바 숨기기 (전체화면)"
-            textSize = 13f
-            isChecked = isStatusBarHidden()
-            setPadding(0, dp(2), 0, dp(6))
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean(KEY_HIDE_STATUS_BAR, checked).apply()
-                applyImmersiveMode()
-                Toast.makeText(
-                    this@MainActivity,
-                    if (checked) "상단 상태바를 숨겼습니다" else "상단 상태바를 표시합니다",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-        container.addView(statusBarSwitch)
-
-        val notifNameRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val currentNotifName = prefs.getString(MediaPlaybackService.KEY_NOTIF_NAME, null)
-            ?.takeIf { it.isNotBlank() } ?: BuildConfig.DEFAULT_APP_NAME
-        val notifNameInput = EditText(this).apply {
-            hint = "알림창 표시 이름"
-            setText(currentNotifName)
-            isSingleLine = true
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val saveNotifNameBtn = Button(this).apply {
-            text = "적용"
-            textSize = 12f
-            setOnClickListener {
-                val entered = notifNameInput.text.toString().trim()
-                prefs.edit().putString(
-                    MediaPlaybackService.KEY_NOTIF_NAME,
-                    entered.ifEmpty { BuildConfig.DEFAULT_APP_NAME }
-                ).apply()
-                refreshActiveNotification()
-                Toast.makeText(this@MainActivity, "알림창 이름이 적용되었습니다", Toast.LENGTH_SHORT).show()
-            }
-        }
-        notifNameRow.addView(notifNameInput)
-        notifNameRow.addView(saveNotifNameBtn)
-        container.addView(notifNameRow)
-
-        val currentPreset = prefs.getString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, "custom")
-        val presetLabel = NOTIF_PRESETS.firstOrNull { it.first == currentPreset }?.second ?: "기본/커스텀"
-        val presetBtn = Button(this).apply {
-            text = "알림 작은 아이콘 변경 (현재: $presetLabel)"
-            textSize = 12f
-            isAllCaps = false
-            setOnClickListener {
-                val idx = NOTIF_PRESETS.indexOfFirst { it.first == prefs.getString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, "custom") }
-                val next = NOTIF_PRESETS[(idx + 1) % NOTIF_PRESETS.size]
-                prefs.edit().putString(MediaPlaybackService.KEY_NOTIF_ICON_PRESET, next.first).apply()
-                text = "알림 작은 아이콘 변경 (현재: ${next.second})"
-                refreshActiveNotification()
-                Toast.makeText(this@MainActivity, "알림 아이콘: ${next.second}", Toast.LENGTH_SHORT).show()
-            }
-        }
-        container.addView(presetBtn)
-
-        val notifImgRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        val pickNotifBtn = Button(this).apply {
-            text = "알림 큰 아이콘 (갤러리)"
-            textSize = 11f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { pickNotifImageLauncher.launch("image/*") }
-        }
-        val resetNotifBtn = Button(this).apply {
-            text = "이미지 초기화"
-            textSize = 11f
-            setOnClickListener {
-                File(filesDir, MediaPlaybackService.NOTIF_LARGE_FILE).delete()
-                refreshActiveNotification()
-                Toast.makeText(this@MainActivity, "기본 알림 이미지로 복원됨", Toast.LENGTH_SHORT).show()
-            }
-        }
-        notifImgRow.addView(pickNotifBtn)
-        notifImgRow.addView(resetNotifBtn)
-        container.addView(notifImgRow)
-
-        val addShortcutBtn = Button(this).apply {
-            text = "+ 홈 화면에 커스텀 앱 아이콘 추가"
-            textSize = 12f
-            setOnClickListener {
-                switcherDialog?.dismiss()
-                showAddShortcutDialog()
-            }
-        }
-        container.addView(addShortcutBtn)
-
-        // External Music App Hybrid Remote-Control section
-        val extGranted = ExternalMediaListenerService.isPermissionGranted(this)
-        container.addView(TextView(this).apply {
-            text = "외부 음악 앱 연동 (리모컨 모드)"
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            setPadding(0, dp(10), 0, dp(2))
-        })
-        container.addView(TextView(this).apply {
-            text = if (extGranted) "알림 접근 권한: 허용됨 ✅ (백그라운드 음악 앱 자동 연동)" else "알림 접근 권한: 권한 필요 (YouTube Music, Spotify, 멜론 등 제어)"
-            textSize = 11f
-            setTextColor(if (extGranted) Color.parseColor("#047857") else Color.parseColor("#b45309"))
-            setPadding(0, 0, 0, dp(4))
-        })
-        val extPermBtn = Button(this).apply {
-            text = if (extGranted) "알림 접근 권한 다시 보기" else "알림 접근 권한 설정"
-            textSize = 12f
-            setOnClickListener {
-                switcherDialog?.dismiss()
-                openNotificationListenerSettingsInternal()
-            }
-        }
-        container.addView(extPermBtn)
-
-        val quickApps = KNOWN_MUSIC_APPS
-            .filter { (_, pkg) -> packageManager.getLaunchIntentForPackage(pkg) != null }
-        if (quickApps.isNotEmpty()) {
-            quickApps.chunked(3).forEach { chunk ->
-                val quickAppRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                }
-                for ((label, pkg) in chunk) {
-                    quickAppRow.addView(Button(this).apply {
-                        text = label
-                        textSize = 11f
-                        isAllCaps = false
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        setOnClickListener {
-                            switcherDialog?.dismiss()
-                            launchMusicAppInternal(pkg)
-                        }
-                    })
-                }
-                container.addView(quickAppRow)
-            }
-        }
-
-        // Bookmark header & add button
-        val bmHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val bmTitle = TextView(this).apply {
-            text = "북마크 (길게 눌러 삭제)"
-            typeface = Typeface.DEFAULT_BOLD
-            textSize = 13f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val addBmBtn = Button(this).apply {
-            text = "+ 현재 저장"
-            textSize = 11f
-            setOnClickListener {
-                val list = loadBookmarks()
-                val title = webView.title?.trim().takeUnless { it.isNullOrEmpty() }
-                    ?: currentHost
-                    ?: currentMainUrl
-                if (list.none { it.url == currentMainUrl }) {
-                    list.add(SiteBookmark(title.take(32), currentMainUrl))
-                    saveBookmarks(list)
-                    Toast.makeText(this@MainActivity, "북마크에 저장되었습니다", Toast.LENGTH_SHORT).show()
-                    showSiteSwitcherDialog()
-                } else {
-                    Toast.makeText(this@MainActivity, "이미 저장된 URL입니다", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-        bmHeader.addView(bmTitle)
-        bmHeader.addView(addBmBtn)
-        container.addView(bmHeader)
-
-        val bookmarks = loadBookmarks()
-        for (bm in bookmarks) {
-            val row = Button(this).apply {
-                text = "${bm.name}\n${bm.url}"
-                isAllCaps = false
-                textSize = 12f
-                textAlignment = TextView.TEXT_ALIGNMENT_TEXT_START
-                setOnClickListener {
-                    loadSite(bm.url)
-                    switcherDialog?.dismiss()
-                }
-                setOnLongClickListener {
-                    val updated = loadBookmarks().filterNot { it.url == bm.url }
-                    saveBookmarks(updated)
-                    Toast.makeText(this@MainActivity, "북마크 삭제됨: ${bm.name}", Toast.LENGTH_SHORT).show()
-                    showSiteSwitcherDialog()
-                    true
-                }
-            }
-            container.addView(row)
-        }
-
-        val hint = TextView(this).apply {
-            text = "패키지 ID: $packageName\n팁: 어느 사이트에서든 3손가락 탭으로 이 메뉴를 열 수 있습니다."
-            textSize = 11f
-            setTextColor(Color.GRAY)
-            setPadding(0, dp(8), 0, 0)
-        }
-        container.addView(hint)
-
-        switcherDialog = AlertDialog.Builder(this)
-            .setTitle("${BuildConfig.DEFAULT_APP_NAME} · Shell")
-            .setView(rootScroll)
-            .setNegativeButton("닫기", null)
-            .create()
-        switcherDialog?.show()
-    }
-
     private fun isStatusBarHidden(): Boolean {
-        return prefs.getBoolean(KEY_HIDE_STATUS_BAR, BuildConfig.HIDE_STATUS_BAR)
+        return BuildConfig.HIDE_STATUS_BAR
     }
 
     private fun applyImmersiveMode() {
@@ -1269,7 +944,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushVolumeEvent() {
-        if (!isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_SYSTEM_BRIDGE || !isBridgeAllowed(currentMainUrl)) return
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val level = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
@@ -1280,7 +955,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushBatteryEvent(intentArg: Intent?) {
-        if (!isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_SYSTEM_BRIDGE || !isBridgeAllowed(currentMainUrl)) return
         val intent = intentArg ?: registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         if (intent == null) return
         val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -1299,6 +974,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startExternalMediaMonitoring() {
+        if (!BuildConfig.FEAT_EXTERNAL_REMOTE) return
         val granted = ExternalMediaListenerService.isPermissionGranted(this)
         pushExternalMediaAccessEvent()
         if (!granted) {
@@ -1323,7 +999,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshExternalSessions() {
-        if (!ExternalMediaListenerService.isPermissionGranted(this)) return
+        if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !ExternalMediaListenerService.isPermissionGranted(this)) return
         try {
             val msm = mediaSessionManager ?: return
             val component = ComponentName(this, ExternalMediaListenerService::class.java)
@@ -1418,13 +1094,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushExternalMediaAccessEvent() {
-        if (!isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return
         val granted = ExternalMediaListenerService.isPermissionGranted(this)
         safeEvalJs("window.__IPOD_NATIVE_EVENT__?.({type:'externalMediaAccess',granted:$granted});")
     }
 
     private fun pushExternalMediaState(force: Boolean) {
-        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_EXTERNAL_REMOTE || activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
         val ctrl = activeExternalController
         mainHandler.removeCallbacks(externalProgressRunnable)
 
@@ -1494,7 +1170,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushExternalQueueState(force: Boolean) {
-        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_EXTERNAL_REMOTE || activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
         val ctrl = activeExternalController
         val obj = JSONObject()
         obj.put("type", "externalQueue")
@@ -1554,8 +1230,25 @@ class MainActivity : AppCompatActivity() {
 
     inner class AndroidBridge {
         @JavascriptInterface
+        fun getEnabledFeatures(): String {
+            if (!isBridgeAllowed(currentMainUrl)) return "{}"
+            return JSONObject()
+                .put("systemBridge", BuildConfig.FEAT_SYSTEM_BRIDGE)
+                .put("backgroundAudio", BuildConfig.FEAT_BACKGROUND_AUDIO)
+                .put("externalRemote", BuildConfig.FEAT_EXTERNAL_REMOTE)
+                .put("deviceAlbum", BuildConfig.FEAT_DEVICE_ALBUM)
+                .put("filePicker", BuildConfig.FEAT_FILE_PICKER)
+                .put("cameraMic", BuildConfig.FEAT_CAMERA_MIC)
+                .put("geolocation", BuildConfig.FEAT_GEOLOCATION)
+                .put("keepScreenOn", BuildConfig.FEAT_KEEP_SCREEN_ON)
+                .put("externalLinks", BuildConfig.FEAT_EXTERNAL_LINKS)
+                .put("hideStatusBar", BuildConfig.HIDE_STATUS_BAR)
+                .toString()
+        }
+
+        @JavascriptInterface
         fun setSystemVolume(level: Float) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_SYSTEM_BRIDGE || !isBridgeAllowed(currentMainUrl)) return
             val clamped = level.coerceIn(0f, 1f)
             val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             val targetIdx = (clamped * max).roundToInt().coerceIn(0, max)
@@ -1575,7 +1268,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun triggerHaptic(level: String, kind: String) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_SYSTEM_BRIDGE || !isBridgeAllowed(currentMainUrl)) return
             if (!vibrator.hasVibrator()) return
             val amplitude = when (level) {
                 "light" -> 90
@@ -1603,7 +1296,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setThemeColor(hex: String, isLight: Boolean) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_SYSTEM_BRIDGE || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
                 try {
                     val parsed = Color.parseColor(hex)
@@ -1618,20 +1311,12 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun requestSync() {
             if (!isBridgeAllowed(currentMainUrl)) return
-            pushVolumeEvent()
-            pushBatteryEvent(null)
-            pushExternalMediaAccessEvent()
-            pushExternalMediaState(force = true)
-            pushExternalQueueState(force = true)
-            pushMediaPermissionEvent()
-            if (hasMediaPermissions()) {
-                pushDeviceMediaLibrary()
-            }
+            syncAllEnabledFeatures()
         }
 
         @JavascriptInterface
         fun externalMediaControl(action: String, seekMs: Long) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
                 val ctrl = activeExternalController ?: return@post
                 val controls = ctrl.transportControls ?: return@post
@@ -1657,25 +1342,25 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun hasNotificationListenerAccess(): Boolean {
-            if (!isBridgeAllowed(currentMainUrl)) return false
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return false
             return ExternalMediaListenerService.isPermissionGranted(this@MainActivity)
         }
 
         @JavascriptInterface
         fun openNotificationListenerSettings() {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { openNotificationListenerSettingsInternal() }
         }
 
         @JavascriptInterface
         fun launchMusicApp(pkg: String) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { launchMusicAppInternal(pkg) }
         }
 
         @JavascriptInterface
         fun getInstalledMusicApps(): String {
-            if (!isBridgeAllowed(currentMainUrl)) return "[]"
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return "[]"
             val arr = JSONArray()
             for ((_, pkg) in KNOWN_MUSIC_APPS) {
                 try {
@@ -1690,7 +1375,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun skipToQueueItem(queueId: Long) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_EXTERNAL_REMOTE || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
                 try {
                     activeExternalController?.transportControls?.skipToQueueItem(queueId)
@@ -1701,7 +1386,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openExternalUrl(url: String) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_EXTERNAL_LINKS || !isBridgeAllowed(currentMainUrl)) return
             val trimmed = url.trim()
             if (!trimmed.startsWith("http://", ignoreCase = true) &&
                 !trimmed.startsWith("https://", ignoreCase = true)
@@ -1719,19 +1404,19 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun openDeviceGallery(kind: String) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_DEVICE_ALBUM || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { openDeviceGalleryInternal(kind) }
         }
 
         @JavascriptInterface
         fun hasMediaAccess(): Boolean {
-            if (!isBridgeAllowed(currentMainUrl)) return false
+            if (!BuildConfig.FEAT_DEVICE_ALBUM || !isBridgeAllowed(currentMainUrl)) return false
             return hasMediaPermissions()
         }
 
         @JavascriptInterface
         fun requestMediaAccess() {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_DEVICE_ALBUM || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
                 if (hasMediaPermissions()) {
                     pushMediaPermissionEvent()
@@ -1744,7 +1429,7 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun refreshDeviceMedia() {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_DEVICE_ALBUM || !isBridgeAllowed(currentMainUrl)) return
             if (hasMediaPermissions()) {
                 pushDeviceMediaLibrary()
             } else {
@@ -1753,14 +1438,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun openSiteSwitcher() {
-            if (!isBridgeAllowed(currentMainUrl)) return
-            mainHandler.post { showSiteSwitcherDialog() }
-        }
-
-        @JavascriptInterface
         fun setPlaybackState(isPlaying: Boolean, title: String, artist: String, album: String) {
-            if (!isBridgeAllowed(currentMainUrl)) return
+            if (!BuildConfig.FEAT_BACKGROUND_AUDIO || !isBridgeAllowed(currentMainUrl)) return
             mainHandler.post {
                 if (activityDestroyed) return@post
                 lastPlaybackPlaying = isPlaying
@@ -1793,6 +1472,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hasMediaPermissions(): Boolean {
+        if (!BuildConfig.FEAT_DEVICE_ALBUM) return false
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
@@ -1805,13 +1485,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun pushMediaPermissionEvent() {
-        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_DEVICE_ALBUM || activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
         val granted = hasMediaPermissions()
         safeEvalJs("window.__IPOD_NATIVE_EVENT__?.({type:'mediaPermission',granted:$granted});")
     }
 
     private fun pushDeviceMediaLibrary() {
-        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        if (!BuildConfig.FEAT_DEVICE_ALBUM || activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
         val base = localMediaServer?.baseUrl?.takeIf { it.isNotBlank() } ?: return
         mediaIoExecutor.execute {
             if (activityDestroyed) return@execute

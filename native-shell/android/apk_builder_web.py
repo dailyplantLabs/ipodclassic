@@ -163,6 +163,7 @@ def _run_build_worker(
     start_url: str,
     allow_bridge: bool,
     hide_status_bar: bool,
+    features: dict[str, bool],
     output_dir: str,
     app_icon_tmp: Path | None,
     notif_icon_tmp: Path | None,
@@ -217,6 +218,9 @@ def _run_build_worker(
         env["ANDROID_HOME"] = sdk_dir
         env["ANDROID_SDK_ROOT"] = sdk_dir
 
+        def _bf(key: str) -> str:
+            return "true" if features.get(key, False) else "false"
+
         cmd = [
             gradle_bat,
             "assembleDebug",
@@ -226,10 +230,32 @@ def _run_build_worker(
             f"-PcustomStartUrl={start_url}",
             f"-PcustomAllowedHosts={allowed_csv}",
             f"-PcustomHideStatusBar={'true' if hide_status_bar else 'false'}",
+            f"-PcustomFeatSystemBridge={_bf('featSystemBridge')}",
+            f"-PcustomFeatBgAudio={_bf('featBgAudio')}",
+            f"-PcustomFeatExternalRemote={_bf('featExternalRemote')}",
+            f"-PcustomFeatDeviceAlbum={_bf('featDeviceAlbum')}",
+            f"-PcustomFeatFilePicker={_bf('featFilePicker')}",
+            f"-PcustomFeatCameraMic={_bf('featCameraMic')}",
+            f"-PcustomFeatGeolocation={_bf('featGeolocation')}",
+            f"-PcustomFeatKeepScreenOn={_bf('featKeepScreenOn')}",
+            f"-PcustomFeatExternalLinks={_bf('featExternalLinks')}",
         ]
+        feat_labels = {
+            "featSystemBridge": "볼륨·햅틱·배터리",
+            "featBgAudio": "백그라운드 재생",
+            "featExternalRemote": "외부 음악 리모컨",
+            "featDeviceAlbum": "기기 사진·영상 앨범",
+            "featFilePicker": "파일·갤러리 업로드",
+            "featCameraMic": "카메라·마이크",
+            "featGeolocation": "GPS 위치",
+            "featKeepScreenOn": "화면 꺼짐 방지",
+            "featExternalLinks": "외부 앱 링크 연동",
+        }
+        enabled_names = [label for k, label in feat_labels.items() if features.get(k, False)]
         sb_label = "숨김 (전체화면)" if hide_status_bar else "표시"
         append_log(f"패키지 ID: {app_id} | 앱 이름: {app_name} | 상태바: {sb_label}", "Gradle APK 빌드 중", 30)
         append_log(f"허용 브릿지 도메인: {allowed_csv}")
+        append_log(f"고정 탑재 기능 ({len(enabled_names)}개): {', '.join(enabled_names) if enabled_names else '없음'}")
 
         proc = subprocess.Popen(
             cmd,
@@ -339,6 +365,24 @@ def api_build() -> tuple[Response, int]:
     hide_status_bar = (request.form.get("hideStatusBar") or "true").lower() == "true"
     output_dir = (request.form.get("outputDir") or desktop_dir()).strip()
 
+    def _form_bool(key: str, default: bool) -> bool:
+        raw = request.form.get(key)
+        if raw is None:
+            return default
+        return raw.strip().lower() == "true"
+
+    features = {
+        "featSystemBridge": _form_bool("featSystemBridge", True),
+        "featBgAudio": _form_bool("featBgAudio", True),
+        "featExternalRemote": _form_bool("featExternalRemote", True),
+        "featDeviceAlbum": _form_bool("featDeviceAlbum", True),
+        "featFilePicker": _form_bool("featFilePicker", True),
+        "featCameraMic": _form_bool("featCameraMic", False),
+        "featGeolocation": _form_bool("featGeolocation", False),
+        "featKeepScreenOn": _form_bool("featKeepScreenOn", False),
+        "featExternalLinks": _form_bool("featExternalLinks", True),
+    }
+
     if not app_name:
         return jsonify({"error": "앱 이름을 입력하세요."}), 400
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", app_id):
@@ -390,6 +434,7 @@ def api_build() -> tuple[Response, int]:
             start_url,
             allow_bridge,
             hide_status_bar,
+            features,
             output_dir,
             app_icon_tmp,
             notif_icon_tmp,

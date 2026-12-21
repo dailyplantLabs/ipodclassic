@@ -17,7 +17,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import java.io.File
 
 class MediaPlaybackService : Service() {
     companion object {
@@ -25,11 +24,6 @@ class MediaPlaybackService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_UPDATE = "ACTION_UPDATE"
         const val ACTION_STOP = "ACTION_STOP"
-
-        const val PREFS_NAME = "ipod_universal_shell"
-        const val KEY_NOTIF_NAME = "custom_notif_name"
-        const val KEY_NOTIF_ICON_PRESET = "custom_notif_icon_preset"
-        const val NOTIF_LARGE_FILE = "custom_notif_large.png"
 
         const val EXTRA_IS_PLAYING = "is_playing"
         const val EXTRA_TITLE = "title"
@@ -124,11 +118,7 @@ class MediaPlaybackService : Service() {
         }
 
         val stopAction = "${packageName}.$ACTION_STOP"
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val appDisplayName = prefs.getString(KEY_NOTIF_NAME, null)
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: BuildConfig.DEFAULT_APP_NAME
+        val appDisplayName = BuildConfig.DEFAULT_APP_NAME
 
         if (intent.action == stopAction) {
             // Satisfy any outstanding startForegroundService contract before stopping.
@@ -236,25 +226,13 @@ class MediaPlaybackService : Service() {
         }
     }
 
-    private fun resolveSmallIcon(preset: String?): Int {
-        return when (preset) {
-            "music" -> R.drawable.ic_notif_music
-            "play" -> R.drawable.ic_notif_play
-            "headphones" -> R.drawable.ic_notif_headphones
-            "radio" -> R.drawable.ic_notif_radio
-            "star" -> R.drawable.ic_notif_star
-            else -> R.drawable.ic_notif_custom
-        }
+    private fun resolveSmallIcon(): Int {
+        return R.drawable.ic_notif_custom
     }
 
     private fun resolveLargeIcon(): Bitmap? {
         return try {
-            val customFile = File(filesDir, NOTIF_LARGE_FILE)
-            if (customFile.exists() && customFile.length() > 0) {
-                BitmapFactory.decodeFile(customFile.absolutePath)
-            } else {
-                BitmapFactory.decodeResource(resources, R.drawable.ic_notif_large)
-            }
+            BitmapFactory.decodeResource(resources, R.drawable.ic_notif_large)
         } catch (_: Throwable) {
             null
         }
@@ -291,9 +269,6 @@ class MediaPlaybackService : Service() {
         album: String,
         appDisplayName: String
     ): Notification {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val iconPreset = prefs.getString(KEY_NOTIF_ICON_PRESET, "custom")
-
         fun actionPending(code: Int, mediaAction: String): PendingIntent {
             val broadcast = Intent(broadcastAction(this)).apply {
                 setPackage(packageName)
@@ -318,7 +293,7 @@ class MediaPlaybackService : Service() {
         val subText = if (album.isNotBlank()) "$appDisplayName · $album" else "$appDisplayName · $statusSuffix"
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(resolveSmallIcon(iconPreset))
+            .setSmallIcon(resolveSmallIcon())
             .setContentTitle(title.take(120))
             .setContentText(artist.take(120))
             .setSubText(subText.take(120))

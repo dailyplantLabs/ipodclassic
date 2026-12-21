@@ -1081,9 +1081,6 @@ export function App() {
               },
             ]
           : []),
-        ...(nativeBridge.isNative()
-          ? [{ id: 'switchWebsite', label: strings.switchWebsite, hasArrow: true }]
-          : []),
         {
           id: 'theme',
           label: strings.finish,
@@ -1649,8 +1646,6 @@ export function App() {
           });
         } else if (row.id === 'externalMediaPerm') {
           nativeBridge.openNotificationListenerSettings();
-        } else if (row.id === 'switchWebsite') {
-          nativeBridge.openSiteSwitcher();
         } else if (row.id === 'theme') {
           const next = THEME_ORDER[(THEME_ORDER.indexOf(settings.theme) + 1) % THEME_ORDER.length];
           updateSettings({ theme: next });

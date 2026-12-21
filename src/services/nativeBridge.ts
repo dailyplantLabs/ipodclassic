@@ -73,7 +73,6 @@ interface AndroidBridge {
   triggerHaptic: (level: string, kind: string) => void;
   setThemeColor: (hex: string, isLight: boolean) => void;
   requestSync: () => void;
-  openSiteSwitcher?: () => void;
   setPlaybackState?: (isPlaying: boolean, title: string, artist: string, album: string) => void;
   externalMediaControl?: (action: string, seekMs: number) => void;
   hasNotificationListenerAccess?: () => boolean;
@@ -206,21 +205,6 @@ export const nativeBridge = {
         });
       } else if (plat === 'android') {
         window.IPodAndroidBridge!.requestSync();
-      }
-    } catch {
-      // ignore
-    }
-  },
-
-  openSiteSwitcher(): void {
-    const plat = getPlatform();
-    try {
-      if (plat === 'ios') {
-        window.webkit!.messageHandlers!.ipodNative!.postMessage({
-          action: 'openSiteSwitcher',
-        });
-      } else if (plat === 'android') {
-        window.IPodAndroidBridge?.openSiteSwitcher?.();
       }
     } catch {
       // ignore

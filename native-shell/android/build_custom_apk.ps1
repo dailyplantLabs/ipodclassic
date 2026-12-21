@@ -7,7 +7,16 @@
     [string]$NotifIconPath = "",
     [string]$OutputDir = "",
     [bool]$AllowBridgeForStartUrl = $true,
-    [bool]$HideStatusBar = $true
+    [bool]$HideStatusBar = $true,
+    [bool]$FeatSystemBridge = $true,
+    [bool]$FeatBgAudio = $true,
+    [bool]$FeatExternalRemote = $true,
+    [bool]$FeatDeviceAlbum = $true,
+    [bool]$FeatFilePicker = $true,
+    [bool]$FeatCameraMic = $false,
+    [bool]$FeatGeolocation = $false,
+    [bool]$FeatKeepScreenOn = $false,
+    [bool]$FeatExternalLinks = $true
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -155,6 +164,7 @@ function Invoke-CustomBuild {
         [string]$bOutDir,
         [bool]$bAllowBridge,
         [bool]$bHideStatusBar,
+        [hashtable]$bFeatures,
         [scriptblock]$Log
     )
 
@@ -242,7 +252,16 @@ function Invoke-CustomBuild {
                 "-PcustomAppName=$bName",
                 "-PcustomStartUrl=$bUrl",
                 "-PcustomAllowedHosts=$allowedHostsCsv",
-                "-PcustomHideStatusBar=$($bHideStatusBar.ToString().ToLower())"
+                "-PcustomHideStatusBar=$($bHideStatusBar.ToString().ToLower())",
+                "-PcustomFeatSystemBridge=$($bFeatures.FeatSystemBridge.ToString().ToLower())",
+                "-PcustomFeatBgAudio=$($bFeatures.FeatBgAudio.ToString().ToLower())",
+                "-PcustomFeatExternalRemote=$($bFeatures.FeatExternalRemote.ToString().ToLower())",
+                "-PcustomFeatDeviceAlbum=$($bFeatures.FeatDeviceAlbum.ToString().ToLower())",
+                "-PcustomFeatFilePicker=$($bFeatures.FeatFilePicker.ToString().ToLower())",
+                "-PcustomFeatCameraMic=$($bFeatures.FeatCameraMic.ToString().ToLower())",
+                "-PcustomFeatGeolocation=$($bFeatures.FeatGeolocation.ToString().ToLower())",
+                "-PcustomFeatKeepScreenOn=$($bFeatures.FeatKeepScreenOn.ToString().ToLower())",
+                "-PcustomFeatExternalLinks=$($bFeatures.FeatExternalLinks.ToString().ToLower())"
             )
             $out = & $gradleBat @args 2>&1
             $code = $LASTEXITCODE
@@ -275,7 +294,18 @@ function Invoke-CustomBuild {
 }
 
 if ($Silent) {
-    $result = Invoke-CustomBuild -bName $AppName -bId $AppId -bUrl $StartUrl -bIcon $IconPath -bNotifIcon $NotifIconPath -bOutDir $OutputDir -bAllowBridge $AllowBridgeForStartUrl -bHideStatusBar $HideStatusBar -Log { param($m) Write-Host $m }
+    $featMap = @{
+        FeatSystemBridge = $FeatSystemBridge
+        FeatBgAudio = $FeatBgAudio
+        FeatExternalRemote = $FeatExternalRemote
+        FeatDeviceAlbum = $FeatDeviceAlbum
+        FeatFilePicker = $FeatFilePicker
+        FeatCameraMic = $FeatCameraMic
+        FeatGeolocation = $FeatGeolocation
+        FeatKeepScreenOn = $FeatKeepScreenOn
+        FeatExternalLinks = $FeatExternalLinks
+    }
+    $result = Invoke-CustomBuild -bName $AppName -bId $AppId -bUrl $StartUrl -bIcon $IconPath -bNotifIcon $NotifIconPath -bOutDir $OutputDir -bAllowBridge $AllowBridgeForStartUrl -bHideStatusBar $HideStatusBar -bFeatures $featMap -Log { param($m) Write-Host $m }
     Write-Output "APK_PATH=$result"
     exit 0
 }
@@ -410,6 +440,17 @@ $btnBuild.Add_Click({
     $tbLog.Text = "빌드를 시작합니다..."
     $form.Refresh()
     try {
+        $featMap = @{
+            FeatSystemBridge = $FeatSystemBridge
+            FeatBgAudio = $FeatBgAudio
+            FeatExternalRemote = $FeatExternalRemote
+            FeatDeviceAlbum = $FeatDeviceAlbum
+            FeatFilePicker = $FeatFilePicker
+            FeatCameraMic = $FeatCameraMic
+            FeatGeolocation = $FeatGeolocation
+            FeatKeepScreenOn = $FeatKeepScreenOn
+            FeatExternalLinks = $FeatExternalLinks
+        }
         $apk = Invoke-CustomBuild `
             -bName $tbName.Text `
             -bId $tbId.Text `
@@ -418,7 +459,8 @@ $btnBuild.Add_Click({
             -bNotifIcon $tbNotif.Text `
             -bOutDir $tbOut.Text `
             -bAllowBridge $cbBridge.Checked `
-            -bHideStatusBar $true `
+            -bHideStatusBar $HideStatusBar `
+            -bFeatures $featMap `
             -Log {
                 param($msg)
                 $tbLog.AppendText("`r`n$msg")

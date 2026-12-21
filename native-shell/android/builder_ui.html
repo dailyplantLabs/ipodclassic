@@ -220,6 +220,86 @@
       cursor: pointer;
     }
     .check-row input { accent-color: var(--accent); }
+    .feat-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 6px 0 9px;
+    }
+    .feat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+    @media (max-width: 560px) {
+      .feat-grid { grid-template-columns: 1fr; }
+    }
+    .feat-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-muted);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .feat-card:hover { border-color: #b6c4da; }
+    .feat-card:has(input:checked) {
+      background: #f0f6ff;
+      border-color: #93c5fd;
+    }
+    .feat-card input {
+      margin-top: 2px;
+      accent-color: var(--accent);
+      flex-shrink: 0;
+    }
+    .feat-meta { min-width: 0; }
+    .feat-title {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .feat-desc {
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 2px;
+      line-height: 1.3;
+    }
+    .lock-note {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: #f4f6fa;
+      border: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+    .summary-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .s-chip {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: #e0edff;
+      color: #1453a8;
+    }
+    .s-chip.off {
+      background: var(--surface-muted);
+      color: #9ca3af;
+      text-decoration: line-through;
+    }
+    .s-chip.lock {
+      background: #181a1f;
+      color: #f4f4f5;
+    }
     .drop-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -447,7 +527,7 @@
         <img id="topBrandIcon" class="brand-icon" src="/api/default-icon" alt="logo" />
         <div>
           <h1>커스텀 Android APK 빌더</h1>
-          <p>앱 이름 · 앱 아이콘 · 알림창 아이콘 변경 · 한 핸드폰 다중 설치</p>
+          <p>앱 이름 · 아이콘 · 연결 URL · 네이티브 기능을 APK에 고정 탑재 (앱 내부 변경 불가)</p>
         </div>
       </div>
       <div class="top-actions">
@@ -519,7 +599,88 @@
           </div>
 
           <div class="field">
-            <label class="lbl" for="outputDir">5. APK 저장 폴더</label>
+            <label class="lbl">
+              <span>5. 탑재할 네이티브 기능 (어플처럼 기기 연동)</span>
+              <span id="featCountBadge" class="badge">6개 탑재</span>
+            </label>
+            <div class="feat-presets">
+              <button type="button" class="preset-btn feat-preset-btn" data-preset="ipod">iPod Classic 기본</button>
+              <button type="button" class="preset-btn feat-preset-btn" data-preset="webapp">일반 웹앱 추천</button>
+              <button type="button" class="preset-btn feat-preset-btn" data-preset="all">올인원 풀기능</button>
+              <button type="button" class="preset-btn feat-preset-btn" data-preset="minimal">최소 기능 (웹뷰만)</button>
+            </div>
+            <div class="feat-grid">
+              <label class="feat-card">
+                <input id="featSystemBridge" type="checkbox" checked data-label="볼륨·햅틱·배터리" />
+                <div class="feat-meta">
+                  <div class="feat-title">볼륨 · 햅틱 · 배터리 연동</div>
+                  <div class="feat-desc">실제 미디어 음량, 진동 피드백, 배터리 잔량 동기화</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featBgAudio" type="checkbox" checked data-label="백그라운드 재생" />
+                <div class="feat-meta">
+                  <div class="feat-title">백그라운드 재생 · 알림 제어</div>
+                  <div class="feat-desc">화면 꺼짐 유지 + 상단 알림창/잠금화면 컨트롤</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featExternalRemote" type="checkbox" checked data-label="외부 음악 리모컨" />
+                <div class="feat-meta">
+                  <div class="feat-title">외부 음악 앱 리모컨</div>
+                  <div class="feat-desc">유튜브 뮤직·멜론·스포티파이 재생정보/큐 제어</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featDeviceAlbum" type="checkbox" checked data-label="기기 사진·영상 앨범" />
+                <div class="feat-meta">
+                  <div class="feat-title">기기 사진 · 동영상 앨범 연동</div>
+                  <div class="feat-desc">권한 허용 후 휴대폰 전체 사진·영상 스트리밍</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featFilePicker" type="checkbox" checked data-label="파일·갤러리 업로드" />
+                <div class="feat-meta">
+                  <div class="feat-title">파일 · 갤러리 업로드</div>
+                  <div class="feat-desc">웹의 파일 선택/사진 첨부 창을 앱 안에서 열기</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featCameraMic" type="checkbox" data-label="카메라·마이크" />
+                <div class="feat-meta">
+                  <div class="feat-title">카메라 · 마이크 권한</div>
+                  <div class="feat-desc">QR 스캔, 촬영, 음성 녹음, 화상 통화 웹 지원</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featGeolocation" type="checkbox" data-label="GPS 위치" />
+                <div class="feat-meta">
+                  <div class="feat-title">GPS 위치 정보 연동</div>
+                  <div class="feat-desc">지도, 날씨, 내 주변 검색 웹 서비스용 위치 권한</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featKeepScreenOn" type="checkbox" data-label="화면 꺼짐 방지" />
+                <div class="feat-meta">
+                  <div class="feat-title">화면 항상 켜짐</div>
+                  <div class="feat-desc">탁상시계, 대시보드, 영상 감상 중 자동 절전 방지</div>
+                </div>
+              </label>
+              <label class="feat-card">
+                <input id="featExternalLinks" type="checkbox" checked data-label="외부 앱 링크" />
+                <div class="feat-meta">
+                  <div class="feat-title">외부 앱 · 전화 · 링크 연동</div>
+                  <div class="feat-desc">tel:, mailto:, intent: 및 외부 링크를 기기 앱으로 열기</div>
+                </div>
+              </label>
+            </div>
+            <div class="lock-note">
+              🔒 <strong>빌드 고정 모드:</strong> 앱 이름, 앱/알림 아이콘, 시작 URL, 상태바 숨김 여부, 선택한 네이티브 기능은 생성되는 APK 내부에 고정되며 설치된 앱 안에서는 바꿀 수 없습니다.
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="lbl" for="outputDir">6. APK 저장 폴더</label>
             <input id="outputDir" type="text" placeholder="C:\Users\kang\Desktop" />
           </div>
 
@@ -571,6 +732,11 @@
         </section>
 
         <section class="card">
+          <h2 class="card-title">APK 고정 탑재 요약</h2>
+          <div id="featureSummary" class="summary-chips"></div>
+        </section>
+
+        <section class="card">
           <div class="status-line">
             <span id="statusPhase">빌드 대기 중</span>
             <span id="statusPct">0%</span>
@@ -601,6 +767,99 @@
     let appIconUrl = '/api/default-icon';
     let notifIconUrl = '/api/default-icon';
     let pollTimer = null;
+
+    const FEAT_IDS = [
+      'featSystemBridge',
+      'featBgAudio',
+      'featExternalRemote',
+      'featDeviceAlbum',
+      'featFilePicker',
+      'featCameraMic',
+      'featGeolocation',
+      'featKeepScreenOn',
+      'featExternalLinks',
+    ];
+
+    const FEAT_PRESETS = {
+      ipod: {
+        featSystemBridge: true,
+        featBgAudio: true,
+        featExternalRemote: true,
+        featDeviceAlbum: true,
+        featFilePicker: true,
+        featCameraMic: false,
+        featGeolocation: false,
+        featKeepScreenOn: false,
+        featExternalLinks: true,
+      },
+      webapp: {
+        featSystemBridge: true,
+        featBgAudio: true,
+        featExternalRemote: false,
+        featDeviceAlbum: false,
+        featFilePicker: true,
+        featCameraMic: true,
+        featGeolocation: true,
+        featKeepScreenOn: false,
+        featExternalLinks: true,
+      },
+      all: {
+        featSystemBridge: true,
+        featBgAudio: true,
+        featExternalRemote: true,
+        featDeviceAlbum: true,
+        featFilePicker: true,
+        featCameraMic: true,
+        featGeolocation: true,
+        featKeepScreenOn: true,
+        featExternalLinks: true,
+      },
+      minimal: {
+        featSystemBridge: false,
+        featBgAudio: false,
+        featExternalRemote: false,
+        featDeviceAlbum: false,
+        featFilePicker: false,
+        featCameraMic: false,
+        featGeolocation: false,
+        featKeepScreenOn: false,
+        featExternalLinks: false,
+      },
+    };
+
+    function applyFeaturePreset(presetName) {
+      const cfg = FEAT_PRESETS[presetName];
+      if (!cfg) return;
+      FEAT_IDS.forEach((id) => {
+        el(id).checked = Boolean(cfg[id]);
+      });
+      syncFeatureSummary();
+    }
+
+    function syncFeatureSummary() {
+      const container = el('featureSummary');
+      const chips = [];
+      let enabledCount = 0;
+
+      const sbHidden = el('hideStatusBar').checked;
+      chips.push(`<span class="s-chip lock">🔒 앱 내 변경 불가</span>`);
+      chips.push(`<span class="s-chip">${sbHidden ? '상태바 숨김' : '상태바 표시'}</span>`);
+
+      FEAT_IDS.forEach((id) => {
+        const input = el(id);
+        const label = input.dataset.label || id;
+        if (input.checked) {
+          enabledCount++;
+          chips.push(`<span class="s-chip">${label}</span>`);
+        }
+      });
+
+      el('featCountBadge').textContent = `${enabledCount}개 탑재`;
+      if (enabledCount === 0) {
+        chips.push(`<span class="s-chip off">네이티브 기능 없음</span>`);
+      }
+      container.innerHTML = chips.join('');
+    }
 
     function syncPreviews() {
       const name = el('appName').value.trim() || 'iPod Classic';
@@ -693,6 +952,16 @@
 
     el('appName').addEventListener('input', syncPreviews);
     el('appId').addEventListener('input', syncPreviews);
+    el('hideStatusBar').addEventListener('change', syncFeatureSummary);
+    FEAT_IDS.forEach((id) => {
+      el(id).addEventListener('change', syncFeatureSummary);
+    });
+
+    document.querySelectorAll('.feat-preset-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyFeaturePreset(btn.dataset.preset);
+      });
+    });
 
     el('btnGenId').addEventListener('click', () => {
       const d = new Date();
@@ -702,7 +971,7 @@
       syncPreviews();
     });
 
-    document.querySelectorAll('.preset-btn').forEach((btn) => {
+    document.querySelectorAll('.preset-btn:not(.feat-preset-btn)').forEach((btn) => {
       btn.addEventListener('click', () => {
         const url = btn.dataset.url || '';
         const name = btn.dataset.name || '';
@@ -710,10 +979,19 @@
         if (name) {
           el('appName').value = name;
         }
+        if (url.includes('dailyplantlabs.github.io/ipodclassic')) {
+          applyFeaturePreset('ipod');
+          el('hideStatusBar').checked = true;
+        } else if (url.includes('music.youtube.com')) {
+          applyFeaturePreset('webapp');
+          el('featBgAudio').checked = true;
+          el('hideStatusBar').checked = false;
+        }
         if (!url) {
           el('startUrl').focus();
         }
         syncPreviews();
+        syncFeatureSummary();
       });
     });
 
@@ -799,6 +1077,9 @@
       fd.append('startUrl', el('startUrl').value.trim());
       fd.append('allowBridge', el('allowBridge').checked ? 'true' : 'false');
       fd.append('hideStatusBar', el('hideStatusBar').checked ? 'true' : 'false');
+      FEAT_IDS.forEach((id) => {
+        fd.append(id, el(id).checked ? 'true' : 'false');
+      });
       fd.append('outputDir', el('outputDir').value.trim());
       if (appIconFile) fd.append('appIcon', appIconFile);
       if (notifIconFile) fd.append('notifIcon', notifIconFile);
@@ -836,6 +1117,7 @@
     });
 
     syncPreviews();
+    syncFeatureSummary();
     loadInfo();
   </script>
 </body>
