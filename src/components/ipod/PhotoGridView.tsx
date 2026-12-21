@@ -49,7 +49,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
     const el = activeRef.current;
     if (container && el) {
       const nowMs = performance.now();
-      const smooth = nowMs - lastScrollAtRef.current >= 90;
+      const smooth = nowMs - lastScrollAtRef.current >= 60;
       lastScrollAtRef.current = nowMs;
       const margin = 6;
       const elTop = el.offsetTop;
@@ -99,7 +99,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
                   onClick={() => onSelectPhoto(idx)}
                   aria-selected={isSelected}
                   aria-label={photo.name}
-                  className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-zinc-200 transition-[transform,opacity,box-shadow] duration-150 ease-out ${
+                  className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-zinc-200 transition-[transform,opacity,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     isSelected
                       ? 'z-20 scale-[1.07] rounded-[2px] opacity-100 shadow-[0_0_0_2px_#ffffff,0_0_0_4.5px_#1d70e0,0_4px_10px_rgba(0,0,0,0.55)]'
                       : 'opacity-80'
@@ -137,7 +137,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
             aria-hidden="true"
           >
             <div
-              className="absolute right-0 left-0 rounded-full transition-[top,height] duration-150 ease-out"
+              className="absolute right-0 left-0 rounded-full transition-[top,height] duration-300 ease-out"
               style={{
                 height: `${scrollState.thumbPct}%`,
                 top: `${scrollState.topPct}%`,

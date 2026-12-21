@@ -27,8 +27,10 @@ export const StatusBar: React.FC<StatusBarProps> = ({
   return (
     <div className="ipod-statusbar lcd-font flex h-[22px] shrink-0 items-center justify-between px-2 text-[11.5px] font-bold text-[#111111] select-none">
       {/* Left: Screen Title */}
-      <div className="flex min-w-0 items-center">
-        <span className="truncate leading-none">{title}</span>
+      <div className="flex min-w-0 items-center overflow-hidden">
+        <span key={title} className="ipod-title-fade truncate leading-none">
+          {title}
+        </span>
       </div>
 
       {/* Right: Mini app pill + authentic Apple geometric play/pause + classic battery gauge */}

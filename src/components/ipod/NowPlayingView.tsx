@@ -77,7 +77,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
             )}
             <div className="ipod-progress-track relative h-[10px] flex-1 overflow-hidden rounded-[2px]">
               <div
-                className="ipod-progress-fill h-full transition-all duration-75"
+                className="ipod-progress-fill h-full transition-all duration-150 ease-out"
                 style={{ width: `${Math.round(volume * 100)}%` }}
               />
             </div>
@@ -233,7 +233,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
             )}
             <div className="ipod-progress-track relative h-[10px] flex-1 overflow-hidden rounded-[2px]">
               <div
-                className="ipod-progress-fill h-full transition-all duration-75"
+                className="ipod-progress-fill h-full transition-all duration-150 ease-out"
                 style={{ width: `${Math.round(volume * 100)}%` }}
               />
             </div>
@@ -281,7 +281,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
               ) : (
                 <>
                   <div
-                    className="ipod-progress-fill h-full transition-[width] duration-150"
+                    className="ipod-progress-fill h-full transition-[width] duration-300 ease-out"
                     style={{ width: `${pct}%` }}
                   />
                   {mode === 'scrub' && (

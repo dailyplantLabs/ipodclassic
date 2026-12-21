@@ -751,7 +751,7 @@ export function App() {
       if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
       exitTimerRef.current = window.setTimeout(() => {
         setExitingLayer(null);
-      }, 280);
+      }, 440);
     }
   }, []);
 

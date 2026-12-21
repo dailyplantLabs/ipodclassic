@@ -20,6 +20,8 @@ export const MediaSplitMenuView: React.FC<MediaSplitMenuViewProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const lastScrollAtRef = useRef(0);
+  const mountedRef = useRef(false);
+  const [animateBar, setAnimateBar] = useState(false);
   const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
   const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
 
@@ -41,11 +43,16 @@ export const MediaSplitMenuView: React.FC<MediaSplitMenuViewProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+    } else {
+      setAnimateBar(true);
+    }
     const container = listRef.current;
     const el = activeRef.current;
     if (container && el) {
       const nowMs = performance.now();
-      const smooth = nowMs - lastScrollAtRef.current >= 90;
+      const smooth = nowMs - lastScrollAtRef.current >= 60;
       lastScrollAtRef.current = nowMs;
       const elTop = el.offsetTop;
       const elBottom = elTop + el.offsetHeight;
@@ -178,40 +185,57 @@ export const MediaSplitMenuView: React.FC<MediaSplitMenuViewProps> = ({
             scrollState.visible ? 'pr-[7px]' : ''
           }`}
         >
-          {rows.map((row, idx) => {
-            const isSelected = idx === safeIndex;
-            return (
-              <button
-                key={row.id}
-                ref={isSelected ? activeRef : null}
-                type="button"
-                onClick={() => onRowClick(idx)}
-                className={`flex h-[26px] w-full cursor-pointer items-center justify-between gap-1 px-2 text-left text-[11px] font-bold ${
-                  isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-100'
+          <div className="relative">
+            {rows.length > 0 && (
+              <div
+                aria-hidden="true"
+                className={`ipod-aqua-selected ipod-aqua-slider pointer-events-none absolute right-0 left-0 top-0 z-0 h-[26px] ${
+                  animateBar ? '' : 'ipod-aqua-slider-instant'
                 }`}
-              >
-                <span className="min-w-0 flex-1 truncate">{row.label}</span>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  {row.subValue && (
-                    <span
-                      className={`max-w-[44px] truncate text-[9px] font-semibold tabular-nums ${
-                        isSelected ? 'text-sky-100' : 'text-[#666d78]'
-                      }`}
-                    >
-                      {row.subValue}
-                    </span>
-                  )}
-                  {row.hasArrow && (
-                    <CaretRight
-                      size={10}
-                      weight="bold"
-                      className={isSelected ? 'text-white' : 'text-[#888e96]'}
-                    />
-                  )}
-                </div>
-              </button>
-            );
-          })}
+                style={{ transform: `translate3d(0, ${safeIndex * 26}px, 0)` }}
+              />
+            )}
+            {rows.map((row, idx) => {
+              const isSelected = idx === safeIndex;
+              return (
+                <button
+                  key={row.id}
+                  ref={isSelected ? activeRef : null}
+                  type="button"
+                  onClick={() => onRowClick(idx)}
+                  className={`relative z-10 flex h-[26px] w-full cursor-pointer items-center justify-between gap-1 bg-transparent px-2 text-left text-[11px] font-bold transition-colors duration-200 ease-out ${
+                    isSelected
+                      ? 'text-white [text-shadow:0_-1px_0_rgba(0,0,0,0.32)]'
+                      : 'text-[#111111] hover:bg-zinc-100/80'
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">{row.label}</span>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    {row.subValue && (
+                      <span
+                        className={`max-w-[44px] truncate text-[9px] font-semibold tabular-nums transition-colors duration-200 ease-out ${
+                          isSelected ? 'text-sky-100' : 'text-[#666d78]'
+                        }`}
+                      >
+                        {row.subValue}
+                      </span>
+                    )}
+                    {row.hasArrow && (
+                      <CaretRight
+                        size={10}
+                        weight="bold"
+                        className={
+                          isSelected
+                            ? 'text-white transition-colors duration-200 ease-out'
+                            : 'text-[#888e96] transition-colors duration-200 ease-out'
+                        }
+                      />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {scrollState.visible && (
@@ -220,7 +244,7 @@ export const MediaSplitMenuView: React.FC<MediaSplitMenuViewProps> = ({
             aria-hidden="true"
           >
             <div
-              className="absolute right-0 left-0 rounded-full transition-[top,height] duration-150 ease-out"
+              className="absolute right-0 left-0 rounded-full transition-[top,height] duration-300 ease-out"
               style={{
                 height: `${scrollState.thumbPct}%`,
                 top: `${scrollState.topPct}%`,

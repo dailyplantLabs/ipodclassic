@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CaretRight, MusicNotes, SpeakerHigh } from '@phosphor-icons/react';
 
 export interface ListMenuRow {
@@ -33,6 +33,9 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const lastScrollAtRef = useRef(0);
+  const prevRowsLenRef = useRef(rows.length);
+  const hasMeasuredRef = useRef(false);
+  const [barRect, setBarRect] = useState({ top: 0, height: 24, ready: false, animate: false });
   const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
   const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
 
@@ -50,12 +53,32 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
     setScrollState({ visible: true, thumbPct, topPct });
   }, []);
 
+  useLayoutEffect(() => {
+    const el = activeRef.current;
+    if (!el) {
+      setBarRect((prev) => (prev.ready ? { ...prev, ready: false, animate: false } : prev));
+      hasMeasuredRef.current = false;
+      prevRowsLenRef.current = rows.length;
+      return;
+    }
+    const rowsReset = prevRowsLenRef.current !== rows.length;
+    prevRowsLenRef.current = rows.length;
+    const shouldAnimate = hasMeasuredRef.current && !rowsReset;
+    hasMeasuredRef.current = true;
+    setBarRect({
+      top: el.offsetTop,
+      height: el.offsetHeight,
+      ready: true,
+      animate: shouldAnimate,
+    });
+  }, [selectedIndex, rows.length]);
+
   useEffect(() => {
     const container = listRef.current;
     const el = activeRef.current;
     if (container && el) {
       const nowMs = performance.now();
-      const smooth = nowMs - lastScrollAtRef.current >= 90;
+      const smooth = nowMs - lastScrollAtRef.current >= 60;
       lastScrollAtRef.current = nowMs;
       const elTop = el.offsetTop;
       const elBottom = elTop + el.offsetHeight;
@@ -79,6 +102,9 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
     );
   }
 
+  const selectedRowId = rows[selectedIndex]?.id;
+  const isBarBlinking = Boolean(blinkingRowId && selectedRowId === blinkingRowId);
+
   return (
     <div className="relative h-full w-full bg-white text-[#111111]">
       <div
@@ -88,22 +114,37 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
           scrollState.visible ? 'pr-[7px]' : ''
         }`}
       >
-        {rows.map((row, idx) => {
-          const isSelected = idx === selectedIndex;
-          const isBlinking = blinkingRowId === row.id;
-          const hasJacket = row.artwork !== undefined || row.subtitle !== undefined;
+        <div className="relative">
+          {barRect.ready && (
+            <div
+              aria-hidden="true"
+              className={`ipod-aqua-selected ipod-aqua-slider pointer-events-none absolute right-0 left-0 top-0 z-0 ${
+                barRect.animate ? '' : 'ipod-aqua-slider-instant'
+              } ${isBarBlinking ? 'ipod-blink' : ''}`}
+              style={{
+                height: `${barRect.height}px`,
+                transform: `translate3d(0, ${barRect.top}px, 0)`,
+              }}
+            />
+          )}
+          {rows.map((row, idx) => {
+            const isSelected = idx === selectedIndex;
+            const isBlinking = blinkingRowId === row.id;
+            const hasJacket = row.artwork !== undefined || row.subtitle !== undefined;
 
-          if (hasJacket) {
-            return (
-              <button
-                key={row.id}
-                ref={isSelected ? activeRef : null}
-                type="button"
-                onClick={() => onRowClick(idx)}
-                className={`flex h-[40px] w-full cursor-pointer items-center justify-between gap-2 px-2 text-left ${
-                  isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-50'
-                } ${isBlinking ? 'ipod-blink' : ''}`}
-              >
+            if (hasJacket) {
+              return (
+                <button
+                  key={row.id}
+                  ref={isSelected ? activeRef : null}
+                  type="button"
+                  onClick={() => onRowClick(idx)}
+                  className={`relative z-10 flex h-[40px] w-full cursor-pointer items-center justify-between gap-2 bg-transparent px-2 text-left transition-colors duration-200 ease-out ${
+                    isSelected
+                      ? 'text-white [text-shadow:0_-1px_0_rgba(0,0,0,0.32)]'
+                      : 'text-[#111111] hover:bg-zinc-50/80'
+                  } ${isBlinking ? 'ipod-blink' : ''}`}
+                >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                   <div className="h-[30px] w-[30px] shrink-0 overflow-hidden border border-zinc-300 bg-zinc-800">
                     {row.artwork && !brokenArts[row.artwork] ? (
@@ -182,8 +223,10 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
               ref={isSelected ? activeRef : null}
               type="button"
               onClick={() => onRowClick(idx)}
-              className={`flex h-[24px] w-full cursor-pointer items-center justify-between gap-1.5 px-2.5 text-left text-[12px] font-bold ${
-                isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-50'
+              className={`relative z-10 flex h-[24px] w-full cursor-pointer items-center justify-between gap-1.5 bg-transparent px-2.5 text-left text-[12px] font-bold transition-colors duration-200 ease-out ${
+                isSelected
+                  ? 'text-white [text-shadow:0_-1px_0_rgba(0,0,0,0.32)]'
+                  : 'text-[#111111] hover:bg-zinc-50/80'
               } ${isBlinking ? 'ipod-blink' : ''}`}
             >
               <div className="flex min-w-0 items-center gap-1.5">
@@ -229,6 +272,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
             </button>
           );
         })}
+        </div>
       </div>
 
       {/* Authentic Classic iPod Right-Edge Scrollbar */}
@@ -238,7 +282,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
           aria-hidden="true"
         >
           <div
-            className="absolute right-0 left-0 rounded-full transition-[top,height] duration-150 ease-out"
+            className="absolute right-0 left-0 rounded-full transition-[top,height] duration-300 ease-out"
             style={{
               height: `${scrollState.thumbPct}%`,
               top: `${scrollState.topPct}%`,

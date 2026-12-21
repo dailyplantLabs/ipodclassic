@@ -149,11 +149,14 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   const menuListRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const lastScrollAtRef = useRef(0);
+  const mountedRef = useRef(false);
+  const [animateBar, setAnimateBar] = useState(false);
   const [artFailed, setArtFailed] = useState(false);
   const [photoSlideIdx, setPhotoSlideIdx] = useState(0);
   const [now, setNow] = useState(() => new Date());
 
-  const activeItem = items[selectedIndex] || items[0];
+  const safeIndex = Math.max(0, Math.min(Math.max(0, items.length - 1), selectedIndex));
+  const activeItem = items[safeIndex] || items[0];
   const isExtras = activeItem?.preview === 'extras';
   const isPhotos = activeItem?.preview === 'photos';
 
@@ -178,11 +181,16 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   }, [isExtras]);
 
   useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+    } else {
+      setAnimateBar(true);
+    }
     const container = menuListRef.current;
     const el = activeRef.current;
     if (!container || !el) return;
     const nowMs = performance.now();
-    const smooth = nowMs - lastScrollAtRef.current >= 90;
+    const smooth = nowMs - lastScrollAtRef.current >= 60;
     lastScrollAtRef.current = nowMs;
     const elTop = el.offsetTop;
     const elBottom = elTop + el.offsetHeight;
@@ -194,7 +202,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
         behavior: smooth ? 'smooth' : 'auto',
       });
     }
-  }, [selectedIndex, items.length]);
+  }, [safeIndex, items.length]);
 
   const renderPreview = () => {
     const mode = activeItem?.preview;
@@ -269,9 +277,10 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
         return (
           <div className="relative h-full w-full overflow-hidden bg-black">
             <img
+              key={currentUrl}
               src={currentUrl}
               alt="Album preview"
-              className="h-full w-full object-cover"
+              className="ipod-photo-fade h-full w-full object-cover"
             />
             <span className="absolute right-2 bottom-2 rounded-[2px] bg-black/70 px-1.5 py-[1px] text-[9px] font-bold text-white tabular-nums">
               {photoUrls.length}
@@ -338,32 +347,49 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 
   return (
     <div className="flex h-full w-full bg-white text-[#111111]">
-      {/* Left 50%: Pure white classic 6th Gen menu (24px rows, zero dividers) */}
+      {/* Left 50%: Pure white classic 6th Gen menu (24px rows, gliding Aqua bar) */}
       <div
         ref={menuListRef}
         className="ipod-scroll h-full w-1/2 overflow-x-hidden overflow-y-auto border-r border-[#c8ced6] bg-white"
       >
-        {items.map((item, idx) => {
-          const isSelected = idx === selectedIndex;
-          return (
-            <button
-              key={item.id}
-              ref={isSelected ? activeRef : null}
-              type="button"
-              onClick={() => onItemClick(idx)}
-              className={`flex h-[24px] w-full cursor-pointer items-center justify-between px-2 text-left text-[12px] font-bold ${
-                isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-100'
+        <div className="relative">
+          {items.length > 0 && (
+            <div
+              aria-hidden="true"
+              className={`ipod-aqua-selected ipod-aqua-slider pointer-events-none absolute right-0 left-0 top-0 z-0 h-[24px] ${
+                animateBar ? '' : 'ipod-aqua-slider-instant'
               }`}
-            >
-              <span className="truncate">{item.label}</span>
-              <CaretRight
-                size={11}
-                weight="bold"
-                className={isSelected ? 'shrink-0 text-white' : 'shrink-0 text-[#888e96]'}
-              />
-            </button>
-          );
-        })}
+              style={{ transform: `translate3d(0, ${safeIndex * 24}px, 0)` }}
+            />
+          )}
+          {items.map((item, idx) => {
+            const isSelected = idx === safeIndex;
+            return (
+              <button
+                key={item.id}
+                ref={isSelected ? activeRef : null}
+                type="button"
+                onClick={() => onItemClick(idx)}
+                className={`relative z-10 flex h-[24px] w-full cursor-pointer items-center justify-between bg-transparent px-2 text-left text-[12px] font-bold transition-colors duration-200 ease-out ${
+                  isSelected
+                    ? 'text-white [text-shadow:0_-1px_0_rgba(0,0,0,0.32)]'
+                    : 'text-[#111111] hover:bg-zinc-100/80'
+                }`}
+              >
+                <span className="truncate">{item.label}</span>
+                <CaretRight
+                  size={11}
+                  weight="bold"
+                  className={
+                    isSelected
+                      ? 'shrink-0 text-white transition-colors duration-200 ease-out'
+                      : 'shrink-0 text-[#888e96] transition-colors duration-200 ease-out'
+                  }
+                />
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Right 50%: Classic split-screen preview with smooth crossfade */}
