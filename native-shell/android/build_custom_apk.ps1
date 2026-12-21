@@ -1,6 +1,6 @@
 ﻿param(
     [switch]$Silent,
-    [string]$AppName = "iPod Classic",
+    [string]$AppName = "Classic Player",
     [string]$AppId = "com.dailyplantlabs.ipodclassic",
     [string]$StartUrl = "https://dailyplantlabs.github.io/ipodclassic/",
     [string]$IconPath = "",

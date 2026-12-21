@@ -543,7 +543,7 @@
         <form id="buildForm">
           <div class="field">
             <label class="lbl" for="appName">1. 앱 이름</label>
-            <input id="appName" type="text" value="iPod Classic" maxlength="40" required placeholder="예: 내 뮤직 플레이어" />
+            <input id="appName" type="text" value="Classic Player" maxlength="40" required placeholder="예: 내 뮤직 플레이어" />
           </div>
 
           <div class="field">
@@ -562,7 +562,7 @@
             <label class="lbl" for="startUrl">3. 시작 웹사이트 URL</label>
             <input id="startUrl" type="url" value="https://dailyplantlabs.github.io/ipodclassic/" required placeholder="https://example.com" />
             <div class="presets">
-              <button type="button" class="preset-btn" data-url="https://dailyplantlabs.github.io/ipodclassic/" data-name="iPod Classic">iPod Classic</button>
+              <button type="button" class="preset-btn" data-url="https://dailyplantlabs.github.io/ipodclassic/" data-name="Classic Player">Classic Player</button>
               <button type="button" class="preset-btn" data-url="https://music.youtube.com" data-name="YT Music">YouTube Music</button>
               <button type="button" class="preset-btn" data-url="" data-name="">직접 입력</button>
             </div>
@@ -572,7 +572,7 @@
             </label>
             <label class="check-row">
               <input id="hideStatusBar" type="checkbox" checked />
-              <span>상단 상태바 숨기기 (전체화면 · iPod 클래식 스타일)</span>
+              <span>상단 상태바 숨기기 (전체화면 · 클래식 플레이어 스타일)</span>
             </label>
             <p class="hint" style="margin-left:21px;">체크 해제 시 휴대폰 상단 시계·배터리 상태바가 그대로 보입니다.</p>
           </div>
@@ -584,7 +584,7 @@
                 <button id="clearAppIcon" type="button" class="dz-clear" title="초기화">×</button>
                 <img id="appIconThumb" src="/api/default-icon" alt="앱 아이콘" />
                 <div class="dz-title">앱 아이콘 (PNG/JPG)</div>
-                <div id="appIconLabel" class="dz-sub">기본 iPod 아이콘 사용</div>
+                <div id="appIconLabel" class="dz-sub">기본 아이콘 사용</div>
                 <input id="appIconInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
               </div>
 
@@ -604,7 +604,7 @@
               <span id="featCountBadge" class="badge">6개 탑재</span>
             </label>
             <div class="feat-presets">
-              <button type="button" class="preset-btn feat-preset-btn" data-preset="ipod">iPod Classic 기본</button>
+              <button type="button" class="preset-btn feat-preset-btn" data-preset="ipod">Classic Player 기본</button>
               <button type="button" class="preset-btn feat-preset-btn" data-preset="webapp">일반 웹앱 추천</button>
               <button type="button" class="preset-btn feat-preset-btn" data-preset="all">올인원 풀기능</button>
               <button type="button" class="preset-btn feat-preset-btn" data-preset="minimal">최소 기능 (웹뷰만)</button>
@@ -695,12 +695,12 @@
           <div class="home-preview">
             <div class="icon-tile square">
               <img id="prevSquareImg" src="/api/default-icon" alt="기본 아이콘" />
-              <span id="prevSquareName" class="cap">iPod Classic</span>
+              <span id="prevSquareName" class="cap">Classic Player</span>
               <span class="subcap">기본형</span>
             </div>
             <div class="icon-tile round">
               <img id="prevRoundImg" src="/api/default-icon" alt="원형 아이콘" />
-              <span id="prevRoundName" class="cap">iPod Classic</span>
+              <span id="prevRoundName" class="cap">Classic Player</span>
               <span class="subcap">원형 런처</span>
             </div>
           </div>
@@ -713,7 +713,7 @@
               <span class="notif-small-badge">
                 <img id="prevNotifSmall" src="/api/default-icon" alt="작은 아이콘" />
               </span>
-              <span id="prevNotifAppName">iPod Classic</span>
+              <span id="prevNotifAppName">Classic Player</span>
               <span>· 재생 중</span>
             </div>
             <div class="notif-body">
@@ -862,7 +862,7 @@
     }
 
     function syncPreviews() {
-      const name = el('appName').value.trim() || 'iPod Classic';
+      const name = el('appName').value.trim() || 'Classic Player';
       const idVal = el('appId').value.trim();
 
       el('prevSquareName').textContent = name;
@@ -935,7 +935,7 @@
           if (appIconUrl.startsWith('blob:')) URL.revokeObjectURL(appIconUrl);
           appIconFile = null;
           appIconUrl = '/api/default-icon';
-          label.textContent = '기본 iPod 아이콘 사용';
+          label.textContent = '기본 아이콘 사용';
         } else {
           if (notifIconUrl.startsWith('blob:')) URL.revokeObjectURL(notifIconUrl);
           notifIconFile = null;

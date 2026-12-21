@@ -23,7 +23,7 @@ fun escapeBuildConfigString(value: String): String {
 }
 
 val customAppId = propString("customAppId", "com.dailyplantlabs.ipodclassic")
-val customAppName = propString("customAppName", "iPod Classic")
+val customAppName = propString("customAppName", "Classic Player")
 val customStartUrl = propString("customStartUrl", "https://dailyplantlabs.github.io/ipodclassic/")
 val customAllowedHosts = propString(
     "customAllowedHosts",
@@ -54,8 +54,8 @@ android {
         applicationId = customAppId
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
 
         manifestPlaceholders["appName"] = customAppName
         buildConfigField("String", "DEFAULT_APP_NAME", escapeBuildConfigString(customAppName))
