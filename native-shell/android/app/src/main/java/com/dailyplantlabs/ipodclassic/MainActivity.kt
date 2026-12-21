@@ -20,6 +20,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -169,6 +170,7 @@ class MainActivity : AppCompatActivity() {
     private var lastArtCacheKey = ""
     private var lastArtBase64 = ""
     private var lastExternalPayload = ""
+    private var lastExternalQueuePayload = ""
 
     private val externalProgressRunnable = object : Runnable {
         override fun run() {
@@ -189,6 +191,15 @@ class MainActivity : AppCompatActivity() {
 
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             pushExternalMediaState(force = true)
+            pushExternalQueueState(force = false)
+        }
+
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
+            pushExternalQueueState(force = true)
+        }
+
+        override fun onQueueTitleChanged(title: CharSequence?) {
+            pushExternalQueueState(force = true)
         }
 
         override fun onSessionDestroyed() {
@@ -401,6 +412,7 @@ class MainActivity : AppCompatActivity() {
                         pushBatteryEvent(null)
                         pushExternalMediaAccessEvent()
                         pushExternalMediaState(force = true)
+                        pushExternalQueueState(force = true)
                     }
                 }
 
@@ -576,6 +588,7 @@ class MainActivity : AppCompatActivity() {
         webView.resumeTimers()
         startExternalMediaMonitoring()
         pushExternalMediaState(force = true)
+        pushExternalQueueState(force = true)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -736,6 +749,7 @@ class MainActivity : AppCompatActivity() {
             pushBatteryEvent(null)
             pushExternalMediaAccessEvent()
             pushExternalMediaState(force = true)
+            pushExternalQueueState(force = true)
         }
     }
 
@@ -1247,6 +1261,7 @@ class MainActivity : AppCompatActivity() {
             sessionsListenerRegistered = false
         }
         lastExternalPayload = ""
+        lastExternalQueuePayload = ""
     }
 
     private fun handleActiveSessionsChanged(controllers: List<MediaController>?) {
@@ -1272,6 +1287,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         pushExternalMediaState(force = true)
+        pushExternalQueueState(force = true)
     }
 
     private fun encodeAlbumArt(meta: MediaMetadata?, cacheKey: String): String {
@@ -1390,6 +1406,43 @@ class MainActivity : AppCompatActivity() {
         safeEvalJs("window.__IPOD_NATIVE_EVENT__?.($json);")
     }
 
+    private fun pushExternalQueueState(force: Boolean) {
+        if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
+        val ctrl = activeExternalController
+        val obj = JSONObject()
+        obj.put("type", "externalQueue")
+        val itemsArr = JSONArray()
+        if (ctrl == null) {
+            obj.put("title", "")
+            obj.put("activeQueueId", -1L)
+        } else {
+            obj.put("title", ctrl.queueTitle?.toString() ?: "")
+            obj.put("activeQueueId", ctrl.playbackState?.activeQueueItemId ?: -1L)
+            val queueList = try {
+                ctrl.queue
+            } catch (_: Exception) {
+                null
+            }
+            if (!queueList.isNullOrEmpty()) {
+                for (qItem in queueList.take(60)) {
+                    val desc = qItem.description
+                    val t = desc?.title?.toString()?.trim().orEmpty()
+                    if (t.isEmpty()) continue
+                    val entry = JSONObject()
+                    entry.put("id", qItem.queueId)
+                    entry.put("title", t)
+                    entry.put("artist", desc?.subtitle?.toString()?.trim().orEmpty())
+                    itemsArr.put(entry)
+                }
+            }
+        }
+        obj.put("items", itemsArr)
+        val json = obj.toString()
+        if (!force && json == lastExternalQueuePayload) return
+        lastExternalQueuePayload = json
+        safeEvalJs("window.__IPOD_NATIVE_EVENT__?.($json);")
+    }
+
     private fun openNotificationListenerSettingsInternal() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -1482,6 +1535,7 @@ class MainActivity : AppCompatActivity() {
             pushBatteryEvent(null)
             pushExternalMediaAccessEvent()
             pushExternalMediaState(force = true)
+            pushExternalQueueState(force = true)
         }
 
         @JavascriptInterface
@@ -1541,6 +1595,35 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             return arr.toString()
+        }
+
+        @JavascriptInterface
+        fun skipToQueueItem(queueId: Long) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post {
+                try {
+                    activeExternalController?.transportControls?.skipToQueueItem(queueId)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            val trimmed = url.trim()
+            if (!trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                return
+            }
+            mainHandler.post {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "링크를 열 수 없습니다", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         @JavascriptInterface

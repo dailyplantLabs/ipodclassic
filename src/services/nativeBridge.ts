@@ -16,11 +16,24 @@ export interface ExternalMediaState {
   packageName: string;
 }
 
+export interface ExternalQueueItem {
+  id: number;
+  title: string;
+  artist: string;
+}
+
+export interface ExternalQueueState {
+  title: string;
+  activeQueueId: number;
+  items: ExternalQueueItem[];
+}
+
 export type NativeEvent =
   | { type: 'volume'; level: number }
   | { type: 'battery'; level: number; charging: boolean }
   | { type: 'mediaAction'; action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' }
   | ({ type: 'externalMedia' } & ExternalMediaState)
+  | ({ type: 'externalQueue' } & ExternalQueueState)
   | { type: 'externalMediaAccess'; granted: boolean };
 
 interface AndroidBridge {
@@ -35,6 +48,8 @@ interface AndroidBridge {
   openNotificationListenerSettings?: () => void;
   launchMusicApp?: (pkg: string) => void;
   getInstalledMusicApps?: () => string;
+  skipToQueueItem?: (queueId: number) => void;
+  openExternalUrl?: (url: string) => void;
 }
 
 declare global {
@@ -258,6 +273,33 @@ export const nativeBridge = {
     } catch {
       return [];
     }
+  },
+
+  skipToQueueItem(queueId: number): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      if (window.IPodAndroidBridge?.skipToQueueItem) {
+        window.IPodAndroidBridge.skipToQueueItem(queueId);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  },
+
+  openExternalUrl(url: string): void {
+    const trimmed = url.trim();
+    if (!trimmed) return;
+    if (getPlatform() === 'android' && window.IPodAndroidBridge?.openExternalUrl) {
+      try {
+        window.IPodAndroidBridge.openExternalUrl(trimmed);
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    window.open(trimmed, '_blank', 'noopener,noreferrer');
   },
 
   subscribe(listener: Listener): () => void {

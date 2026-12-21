@@ -84,6 +84,7 @@ export type MenuScreenType =
   | 'settings'
   | 'now-playing'
   | 'external-apps'
+  | 'external-queue'
   | 'about';
 
 export interface MenuScreen {

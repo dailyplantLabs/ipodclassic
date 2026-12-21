@@ -25,7 +25,11 @@ import {
 } from './i18n/strings';
 import { triggerHaptic } from './audio/haptics';
 import { useBatteryStatus } from './hooks/useBatteryStatus';
-import { nativeBridge, type ExternalMediaState } from './services/nativeBridge';
+import {
+  nativeBridge,
+  type ExternalMediaState,
+  type ExternalQueueState,
+} from './services/nativeBridge';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
 import { ListMenuView, type ListMenuRow } from './components/ipod/ListMenuView';
@@ -37,6 +41,31 @@ import { usePwaInstall } from './hooks/usePwaInstall';
 import { getThemeTokens } from './theme/themeTokens';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
+const STORAGE_EXTERNAL_PLAYLISTS = 'ipod_external_playlists_v1';
+
+interface SavedPlaylistLink {
+  id: string;
+  name: string;
+  url: string;
+  badgeText: string;
+  badgeColor: string;
+}
+
+function detectPlaylistBadge(rawUrl: string): { badgeText: string; badgeColor: string } {
+  const lower = rawUrl.toLowerCase();
+  if (lower.includes('music.youtube.com') || lower.includes('youtube.com') || lower.includes('youtu.be')) {
+    return { badgeText: 'YT', badgeColor: '#e11d48' };
+  }
+  if (lower.includes('spotify.com')) return { badgeText: 'SP', badgeColor: '#16a34a' };
+  if (lower.includes('melon.com')) return { badgeText: 'ML', badgeColor: '#00cd3c' };
+  if (lower.includes('genie.co.kr')) return { badgeText: 'GN', badgeColor: '#0ea5e9' };
+  if (lower.includes('music-flo.com')) return { badgeText: 'FL', badgeColor: '#4f46e5' };
+  if (lower.includes('vibe.naver.com')) return { badgeText: 'VB', badgeColor: '#ec4899' };
+  if (lower.includes('bugs.co.kr')) return { badgeText: 'BG', badgeColor: '#f97316' };
+  if (lower.includes('music.apple.com')) return { badgeText: 'AM', badgeColor: '#f43f5e' };
+  if (lower.includes('soundcloud.com')) return { badgeText: 'SC', badgeColor: '#ea580c' };
+  return { badgeText: 'PL', badgeColor: '#52525b' };
+}
 const LEGACY_DEMO_KEYS = [
   'ipod_classic_custom_tracks_v1',
   'ipod_classic_custom_playlists_v1',
@@ -85,6 +114,10 @@ function resolveScreenTitle(
         : strings.ipod;
     case 'now-playing':
       return strings.nowPlaying;
+    case 'playlists':
+      return strings.playlists;
+    case 'external-queue':
+      return strings.liveQueue;
     case 'external-apps':
       return strings.musicApps;
     case 'settings':
@@ -121,6 +154,18 @@ export function App() {
 
   // External music app controller states
   const [externalMedia, setExternalMedia] = useState<ExternalMediaState | null>(null);
+  const [externalQueue, setExternalQueue] = useState<ExternalQueueState>({
+    title: '',
+    activeQueueId: -1,
+    items: [],
+  });
+  const [savedPlaylists, setSavedPlaylists] = useState<SavedPlaylistLink[]>(() =>
+    loadJson<SavedPlaylistLink[]>(STORAGE_EXTERNAL_PLAYLISTS, []),
+  );
+  const [showAddPlaylistModal, setShowAddPlaylistModal] = useState(false);
+  const [newPlName, setNewPlName] = useState('');
+  const [newPlUrl, setNewPlUrl] = useState('');
+  const [newPlError, setNewPlError] = useState<string | null>(null);
   const [externalMediaAccess, setExternalMediaAccess] = useState<boolean>(() =>
     nativeBridge.hasNotificationListenerAccess(),
   );
@@ -159,6 +204,11 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
   }, [settings]);
+
+  // Persist user-saved external playlist links (starts empty — 0 demo items)
+  useEffect(() => {
+    localStorage.setItem(STORAGE_EXTERNAL_PLAYLISTS, JSON.stringify(savedPlaylists));
+  }, [savedPlaylists]);
 
   // One-time cleanup of legacy demo/streaming localStorage entries
   useEffect(() => {
@@ -210,6 +260,12 @@ export function App() {
           duration: event.duration,
           sourceApp: event.sourceApp,
           packageName: event.packageName,
+        });
+      } else if (event.type === 'externalQueue') {
+        setExternalQueue({
+          title: event.title || '',
+          activeQueueId: typeof event.activeQueueId === 'number' ? event.activeQueueId : -1,
+          items: Array.isArray(event.items) ? event.items : [],
         });
       } else if (event.type === 'externalMediaAccess') {
         setExternalMediaAccess(event.granted);
@@ -419,14 +475,15 @@ export function App() {
     };
   }, []);
 
-  // Pure classic 3-item main menu
+  // Pure classic 4-item main menu
   const mainItems = useMemo<MainMenuItem[]>(
     () => [
       { id: 'now-playing', label: strings.nowPlaying, preview: 'now-playing' },
+      { id: 'playlists', label: strings.playlists, preview: 'playlists' },
       { id: 'external-apps', label: strings.musicApps, preview: 'apps' },
       { id: 'settings', label: strings.settings, preview: 'settings' },
     ],
-    [strings.musicApps, strings.nowPlaying, strings.settings],
+    [strings.musicApps, strings.nowPlaying, strings.playlists, strings.settings],
   );
 
   // Build ordered external music apps list (installed first on Android)
@@ -442,6 +499,41 @@ export function App() {
   const activeListRows = useMemo<ListMenuRow[]>(() => {
     const type = currentScreen.type;
     const plat = nativeBridge.getPlatform();
+
+    if (type === 'playlists') {
+      const rows: ListMenuRow[] = [
+        {
+          id: '__live_queue__',
+          label: externalQueue.title
+            ? `${strings.liveQueue} (${externalQueue.title})`
+            : strings.liveQueue,
+          subValue: `${externalQueue.items.length} ${strings.tracks}`,
+          hasArrow: true,
+        },
+        {
+          id: '__add_playlist__',
+          label: strings.addPlaylistLink,
+          hasArrow: true,
+        },
+        ...savedPlaylists.map((pl) => ({
+          id: pl.id,
+          label: pl.name,
+          badgeText: pl.badgeText,
+          badgeColor: pl.badgeColor,
+          hasArrow: true,
+        })),
+      ];
+      return rows;
+    }
+
+    if (type === 'external-queue') {
+      return externalQueue.items.map((item) => ({
+        id: String(item.id),
+        label: item.title,
+        subtitle: item.artist || undefined,
+        isNowPlaying: item.id === externalQueue.activeQueueId,
+      }));
+    }
 
     if (type === 'external-apps') {
       const installedSet = new Set(installedApps);
@@ -589,9 +681,13 @@ export function App() {
     externalMedia?.playing,
     externalMedia?.sourceApp,
     externalMediaAccess,
+    externalQueue.activeQueueId,
+    externalQueue.items,
+    externalQueue.title,
     installedApps,
     isInstalled,
     orderedExternalApps,
+    savedPlaylists,
     settings.backlightTimer,
     settings.brightness,
     settings.clickerEnabled,
@@ -654,8 +750,16 @@ export function App() {
     ],
   );
 
-  // Center long-press on Now Playing -> open currently active external app
+  // Center long-press: Now Playing opens active app; Playlists deletes saved shortcut
   const handleSelectLongPress = useCallback(() => {
+    if (currentScreen.type === 'playlists') {
+      const row = activeListRows[currentScreen.selectedIndex];
+      if (!row || row.id === '__live_queue__' || row.id === '__add_playlist__') return;
+      setSavedPlaylists((prev) => prev.filter((pl) => pl.id !== row.id));
+      triggerHaptic(settings.hapticLevel, 'confirm');
+      showLcdToast(strings.playlistDeletedToast);
+      return;
+    }
     if (currentScreen.type === 'now-playing' && externalMedia?.packageName) {
       const matched = EXTERNAL_MUSIC_APPS.find(
         (a) => a.packageName.toLowerCase() === externalMedia.packageName.toLowerCase(),
@@ -666,7 +770,16 @@ export function App() {
         matched?.webUrl || 'https://music.youtube.com/',
       );
     }
-  }, [currentScreen.type, externalMedia, launchExternalApp]);
+  }, [
+    activeListRows,
+    currentScreen.selectedIndex,
+    currentScreen.type,
+    externalMedia,
+    launchExternalApp,
+    settings.hapticLevel,
+    showLcdToast,
+    strings.playlistDeletedToast,
+  ]);
 
   // Select handler
   const executeSelectAt = useCallback(
@@ -693,6 +806,13 @@ export function App() {
             title: strings.nowPlaying,
             selectedIndex: 0,
           });
+        } else if (item.id === 'playlists') {
+          pushScreen({
+            id: 'playlists',
+            type: 'playlists',
+            title: strings.playlists,
+            selectedIndex: 0,
+          });
         } else if (item.id === 'external-apps') {
           pushScreen({
             id: 'external-apps',
@@ -713,6 +833,47 @@ export function App() {
 
       const row = activeListRows[index];
       if (!row) return;
+
+      if (type === 'playlists') {
+        if (row.id === '__live_queue__') {
+          pushScreen({
+            id: 'external-queue',
+            type: 'external-queue',
+            title: externalQueue.title || strings.liveQueue,
+            selectedIndex: 0,
+          });
+          return;
+        }
+        if (row.id === '__add_playlist__') {
+          setNewPlName('');
+          setNewPlUrl('');
+          setNewPlError(null);
+          setShowAddPlaylistModal(true);
+          return;
+        }
+        const pl = savedPlaylists.find((p) => p.id === row.id);
+        if (pl) {
+          triggerHaptic(settings.hapticLevel, 'confirm');
+          showLcdToast(`${pl.name} ${strings.launchingApp}`, 1800);
+          nativeBridge.openExternalUrl(pl.url);
+        }
+        return;
+      }
+
+      if (type === 'external-queue') {
+        const qId = Number(row.id);
+        if (Number.isFinite(qId)) {
+          nativeBridge.skipToQueueItem(qId);
+          setNpMode('progress');
+          pushScreen({
+            id: `np_${Date.now()}`,
+            type: 'now-playing',
+            title: strings.nowPlaying,
+            selectedIndex: 0,
+          });
+        }
+        return;
+      }
 
       if (type === 'external-apps') {
         if (row.id === '__grant_perm__') {
@@ -783,29 +944,90 @@ export function App() {
       canPromptInstall,
       currentScreen.type,
       externalMedia,
+      externalQueue.title,
       isInstalled,
       launchExternalApp,
       mainItems,
       npMode,
       pushScreen,
+      savedPlaylists,
       scheduleNpAutoReturn,
       settings,
+      showLcdToast,
       strings.about,
+      strings.launchingApp,
+      strings.liveQueue,
       strings.musicApps,
       strings.nowPlaying,
+      strings.playlists,
       strings.settings,
       triggerInstall,
       updateSettings,
     ],
   );
 
+  const handleSavePlaylistShortcut = useCallback(() => {
+    const name = newPlName.trim();
+    const rawUrl = newPlUrl.trim();
+    const normalizedUrl =
+      rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+        ? rawUrl
+        : rawUrl
+          ? `https://${rawUrl}`
+          : '';
+    if (!name || !normalizedUrl) {
+      setNewPlError(
+        settings.language === 'ko'
+          ? '이름과 플레이리스트 URL을 모두 입력해주세요.'
+          : 'Please enter both a name and a playlist URL.',
+      );
+      return;
+    }
+    try {
+      new URL(normalizedUrl);
+    } catch {
+      setNewPlError(
+        settings.language === 'ko'
+          ? '올바른 URL 형식이 아닙니다.'
+          : 'Please enter a valid URL.',
+      );
+      return;
+    }
+    const { badgeText, badgeColor } = detectPlaylistBadge(normalizedUrl);
+    const created: SavedPlaylistLink = {
+      id: `pl_${Date.now()}`,
+      name,
+      url: normalizedUrl,
+      badgeText,
+      badgeColor,
+    };
+    setSavedPlaylists((prev) => [created, ...prev]);
+    setShowAddPlaylistModal(false);
+    setNewPlName('');
+    setNewPlUrl('');
+    setNewPlError(null);
+    triggerHaptic(settings.hapticLevel, 'confirm');
+    showLcdToast(strings.playlistAddedToast);
+  }, [newPlName, newPlUrl, settings.hapticLevel, settings.language, showLcdToast, strings.playlistAddedToast]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((showShortcutsModal || showInstallModal) && e.key === 'Escape') {
+      const target = e.target as HTMLElement | null;
+      if ((showShortcutsModal || showInstallModal || showAddPlaylistModal) && e.key === 'Escape') {
         e.preventDefault();
         setShowShortcutsModal(false);
         setShowInstallModal(false);
+        setShowAddPlaylistModal(false);
+        return;
+      }
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
         return;
       }
 
@@ -851,6 +1073,7 @@ export function App() {
     handleTransportPrev,
     npMode,
     popScreen,
+    showAddPlaylistModal,
     showInstallModal,
     showShortcutsModal,
   ]);
@@ -871,6 +1094,8 @@ export function App() {
             externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
             externalPackageName={externalMedia?.active ? externalMedia.packageName : null}
             installedPackages={installedApps}
+            savedPlaylistsCount={savedPlaylists.length}
+            liveQueueCount={externalQueue.items.length}
             lang={settings.language}
             onItemClick={(idx) => {
               resetBacklightTimer();
@@ -911,7 +1136,11 @@ export function App() {
         <ListMenuView
           rows={activeListRows}
           selectedIndex={currentScreen.selectedIndex}
-          emptyText={strings.emptyList}
+          emptyText={
+            currentScreen.type === 'external-queue'
+              ? strings.queueUnsupportedHint
+              : strings.emptyList
+          }
           onRowClick={(idx) => {
             resetBacklightTimer();
             triggerHaptic(settings.hapticLevel, 'tap');
@@ -1004,12 +1233,16 @@ export function App() {
             brightness={settings.brightness}
             batteryLevel={battery.level}
             batteryCharging={battery.charging}
-            statusTitle={resolveScreenTitle(
-              currentScreen,
-              strings,
-              settings.language,
-              (settings.ownerName || '').trim(),
-            )}
+            statusTitle={
+              currentScreen.type === 'external-queue' && externalQueue.title
+                ? externalQueue.title
+                : resolveScreenTitle(
+                    currentScreen,
+                    strings,
+                    settings.language,
+                    (settings.ownerName || '').trim(),
+                  )
+            }
             isPlaying={displayPlayback.isPlaying}
             hasTrack={Boolean(displayPlayback.currentTrack)}
             activeBadgeText={activeBadgeText}
@@ -1033,6 +1266,93 @@ export function App() {
           </IPodHardware>
         </div>
       </main>
+
+      {/* Add Playlist Shortcut Modal */}
+      {showAddPlaylistModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setShowAddPlaylistModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: tk.hubBg, borderColor: tk.border, color: tk.text }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold" style={{ color: tk.text }}>
+                {strings.playlistModalTitle}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddPlaylistModal(false)}
+                className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
+                style={{ color: tk.textMuted }}
+                aria-label="Close playlist modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <input
+                type="text"
+                value={newPlName}
+                onChange={(e) => {
+                  setNewPlName(e.target.value);
+                  if (newPlError) setNewPlError(null);
+                }}
+                placeholder={strings.playlistNamePlaceholder}
+                className="w-full rounded-lg border px-3 py-2 text-xs outline-none"
+                style={{
+                  backgroundColor: tk.cardBg,
+                  borderColor: tk.border,
+                  color: tk.text,
+                }}
+                autoFocus
+              />
+              <input
+                type="url"
+                value={newPlUrl}
+                onChange={(e) => {
+                  setNewPlUrl(e.target.value);
+                  if (newPlError) setNewPlError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSavePlaylistShortcut();
+                }}
+                placeholder={strings.playlistUrlPlaceholder}
+                className="w-full rounded-lg border px-3 py-2 text-xs outline-none"
+                style={{
+                  backgroundColor: tk.cardBg,
+                  borderColor: tk.border,
+                  color: tk.text,
+                }}
+              />
+              {newPlError && <p className="text-[11px] font-medium text-rose-500">{newPlError}</p>}
+              <p className="text-[10.5px]" style={{ color: tk.textMuted }}>
+                {strings.playlistDeleteHint}
+              </p>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowAddPlaylistModal(false)}
+                  className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-80"
+                  style={{ borderColor: tk.border, color: tk.textMuted }}
+                >
+                  {strings.cancelBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSavePlaylistShortcut}
+                  className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold text-white transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: tk.accent }}
+                >
+                  {strings.saveBtn}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Install Guide Modal */}
       {showInstallModal && (

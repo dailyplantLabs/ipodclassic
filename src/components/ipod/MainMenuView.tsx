@@ -6,7 +6,7 @@ import { EXTERNAL_MUSIC_APPS } from '../../data/externalApps';
 export interface MainMenuItem {
   id: string;
   label: string;
-  preview: 'now-playing' | 'apps' | 'settings';
+  preview: 'now-playing' | 'playlists' | 'apps' | 'settings';
 }
 
 interface MainMenuViewProps {
@@ -17,6 +17,8 @@ interface MainMenuViewProps {
   externalSourceApp?: string | null;
   externalPackageName?: string | null;
   installedPackages?: string[];
+  savedPlaylistsCount?: number;
+  liveQueueCount?: number;
   lang?: 'ko' | 'en';
   onItemClick: (index: number) => void;
 }
@@ -36,6 +38,8 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   externalSourceApp,
   externalPackageName,
   installedPackages = [],
+  savedPlaylistsCount = 0,
+  liveQueueCount = 0,
   lang = 'ko',
   onItemClick,
 }) => {
@@ -109,6 +113,35 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
               ? '음악 앱에서 곡을 재생하세요'
               : 'Play a track in any music app'}
           </p>
+        </div>
+      );
+    }
+
+    if (mode === 'playlists') {
+      return (
+        <div className="flex h-full flex-col justify-center gap-2 bg-zinc-100 px-3">
+          <div className="rounded-[6px] border border-zinc-200 bg-white p-2.5 shadow-xs">
+            <p className="text-[9.5px] font-bold text-zinc-500">
+              {lang === 'ko' ? '현재 앱 대기열' : 'Current App Queue'}
+            </p>
+            <p className="mt-0.5 text-[16px] font-extrabold leading-tight text-zinc-900 tabular-nums">
+              {liveQueueCount}
+              <span className="ml-1 text-[10px] font-semibold text-zinc-500">
+                {lang === 'ko' ? '곡' : 'tracks'}
+              </span>
+            </p>
+          </div>
+          <div className="rounded-[6px] border border-zinc-200 bg-white p-2.5 shadow-xs">
+            <p className="text-[9.5px] font-bold text-zinc-500">
+              {lang === 'ko' ? '저장된 플레이리스트' : 'Saved Playlists'}
+            </p>
+            <p className="mt-0.5 text-[16px] font-extrabold leading-tight text-zinc-900 tabular-nums">
+              {savedPlaylistsCount}
+              <span className="ml-1 text-[10px] font-semibold text-zinc-500">
+                {lang === 'ko' ? '개' : 'links'}
+              </span>
+            </p>
+          </div>
         </div>
       );
     }
