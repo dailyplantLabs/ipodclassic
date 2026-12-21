@@ -84,6 +84,7 @@ export type MenuScreenType =
   | 'videos'
   | 'video-viewer'
   | 'photos'
+  | 'photo-grid'
   | 'photo-viewer'
   | 'extras'
   | 'clock'

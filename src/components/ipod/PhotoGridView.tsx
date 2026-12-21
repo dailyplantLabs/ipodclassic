@@ -1,0 +1,127 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon } from '@phosphor-icons/react';
+
+export interface PhotoGridItem {
+  id: string;
+  name: string;
+  thumbUrl: string;
+  url: string;
+}
+
+interface PhotoGridViewProps {
+  photos: PhotoGridItem[];
+  selectedIndex: number;
+  emptyText: string;
+  onSelectPhoto: (index: number) => void;
+}
+
+export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
+  photos,
+  selectedIndex,
+  emptyText,
+  onSelectPhoto,
+}) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef<HTMLButtonElement>(null);
+  const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+
+  const syncScrollbar = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const { scrollHeight, clientHeight, scrollTop } = el;
+    if (scrollHeight <= clientHeight + 2) {
+      setScrollState({ visible: false, thumbPct: 100, topPct: 0 });
+      return;
+    }
+    const thumbPct = Math.max(18, (clientHeight / scrollHeight) * 100);
+    const maxScroll = Math.max(1, scrollHeight - clientHeight);
+    const topPct = (scrollTop / maxScroll) * (100 - thumbPct);
+    setScrollState({ visible: true, thumbPct, topPct });
+  }, []);
+
+  useEffect(() => {
+    const container = scrollRef.current;
+    const el = activeRef.current;
+    if (container && el) {
+      const elTop = el.offsetTop;
+      const elBottom = elTop + el.offsetHeight;
+      if (elTop < container.scrollTop) {
+        container.scrollTop = Math.max(0, elTop - 2);
+      } else if (elBottom > container.scrollTop + container.clientHeight) {
+        container.scrollTop = elBottom - container.clientHeight + 2;
+      }
+    }
+    syncScrollbar();
+  }, [selectedIndex, photos.length, syncScrollbar]);
+
+  if (photos.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center bg-white px-4 text-center text-[12px] font-semibold text-[#666d78]">
+        {emptyText}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full bg-white">
+      <div
+        ref={scrollRef}
+        onScroll={syncScrollbar}
+        className={`ipod-scroll h-full w-full overflow-x-hidden overflow-y-auto p-[3px] ${
+          scrollState.visible ? 'pr-[9px]' : ''
+        }`}
+      >
+        <div className="grid grid-cols-5 gap-[2px]">
+          {photos.map((photo, idx) => {
+            const isSelected = idx === selectedIndex;
+            const src = photo.thumbUrl || photo.url;
+            return (
+              <button
+                key={photo.id}
+                ref={isSelected ? activeRef : null}
+                type="button"
+                onClick={() => onSelectPhoto(idx)}
+                className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-zinc-200 transition-none ${
+                  isSelected ? 'z-10 ring-[2.5px] ring-[#1d70e0] ring-inset' : ''
+                }`}
+                aria-label={photo.name}
+              >
+                {src && !broken[photo.id] ? (
+                  <img
+                    src={src}
+                    alt={photo.name}
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                    onError={() => setBroken((prev) => ({ ...prev, [photo.id]: true }))}
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-zinc-400">
+                    <ImageIcon size={16} weight="duotone" />
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Authentic Classic iPod Right-Edge Scrollbar */}
+      {scrollState.visible && (
+        <div
+          className="pointer-events-none absolute top-[2px] right-[2px] bottom-[2px] w-[5px] rounded-full border border-[#c3c9d1] bg-[#edf0f4]"
+          aria-hidden="true"
+        >
+          <div
+            className="absolute right-0 left-0 rounded-full"
+            style={{
+              height: `${scrollState.thumbPct}%`,
+              top: `${scrollState.topPct}%`,
+              background: 'linear-gradient(90deg, #5eb2ff 0%, #1d70e0 100%)',
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+};

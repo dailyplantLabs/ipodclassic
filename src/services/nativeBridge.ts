@@ -28,13 +28,45 @@ export interface ExternalQueueState {
   items: ExternalQueueItem[];
 }
 
+export interface DevicePhotoItem {
+  id: string;
+  name: string;
+  album: string;
+  thumbUrl: string;
+  url: string;
+}
+
+export interface DevicePhotoAlbum {
+  name: string;
+  count: number;
+  coverUrl: string;
+}
+
+export interface DeviceVideoItem {
+  id: string;
+  name: string;
+  album: string;
+  duration: number;
+  thumbUrl: string;
+  url: string;
+}
+
+export interface DeviceMediaPayload {
+  granted: boolean;
+  photoAlbums: DevicePhotoAlbum[];
+  photos: DevicePhotoItem[];
+  videos: DeviceVideoItem[];
+}
+
 export type NativeEvent =
   | { type: 'volume'; level: number }
   | { type: 'battery'; level: number; charging: boolean }
   | { type: 'mediaAction'; action: 'toggle' | 'play' | 'pause' | 'next' | 'prev' }
   | ({ type: 'externalMedia' } & ExternalMediaState)
   | ({ type: 'externalQueue' } & ExternalQueueState)
-  | { type: 'externalMediaAccess'; granted: boolean };
+  | { type: 'externalMediaAccess'; granted: boolean }
+  | ({ type: 'deviceMedia' } & DeviceMediaPayload)
+  | { type: 'mediaPermission'; granted: boolean };
 
 interface AndroidBridge {
   setSystemVolume: (level: number) => void;
@@ -51,6 +83,9 @@ interface AndroidBridge {
   skipToQueueItem?: (queueId: number) => void;
   openExternalUrl?: (url: string) => void;
   openDeviceGallery?: (kind: string) => void;
+  hasMediaAccess?: () => boolean;
+  requestMediaAccess?: () => void;
+  refreshDeviceMedia?: () => void;
 }
 
 declare global {
@@ -314,6 +349,37 @@ export const nativeBridge = {
       return false;
     }
     return false;
+  },
+
+  hasMediaAccess(): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      return Boolean(window.IPodAndroidBridge?.hasMediaAccess?.());
+    } catch {
+      return false;
+    }
+  },
+
+  requestMediaAccess(): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      if (window.IPodAndroidBridge?.requestMediaAccess) {
+        window.IPodAndroidBridge.requestMediaAccess();
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  },
+
+  refreshDeviceMedia(): void {
+    if (getPlatform() !== 'android') return;
+    try {
+      window.IPodAndroidBridge?.refreshDeviceMedia?.();
+    } catch {
+      // ignore
+    }
   },
 
   subscribe(listener: Listener): () => void {

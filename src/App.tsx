@@ -27,12 +27,17 @@ import { triggerHaptic } from './audio/haptics';
 import { useBatteryStatus } from './hooks/useBatteryStatus';
 import {
   nativeBridge,
+  type DevicePhotoAlbum,
+  type DevicePhotoItem,
+  type DeviceVideoItem,
   type ExternalMediaState,
   type ExternalQueueState,
 } from './services/nativeBridge';
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { AnalogClockFace, MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
 import { ListMenuView, type ListMenuRow } from './components/ipod/ListMenuView';
+import { PhotoGridView } from './components/ipod/PhotoGridView';
+import { VideoPlayerView } from './components/ipod/VideoPlayerView';
 import {
   NowPlayingView,
   type NowPlayingOverlayMode,
@@ -107,6 +112,14 @@ function formatStopwatch(ms: number): string {
   return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
 }
 
+function formatDuration(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function resolveScreenTitle(
   screen: MenuScreen,
   strings: I18nStrings,
@@ -142,6 +155,8 @@ function resolveScreenTitle(
       return screen.title || strings.videos;
     case 'photos':
       return strings.photos;
+    case 'photo-grid':
+      return screen.title || strings.photoLibrary;
     case 'photo-viewer':
       return screen.title || strings.photos;
     case 'extras':
@@ -217,16 +232,28 @@ export function App() {
   const [swLaps, setSwLaps] = useState<number[]>([]);
   const swStartRef = useRef<number>(0);
 
-  // Album-linked Photos & Videos (0 demo items)
-  const [albumPhotos, setAlbumPhotos] = useState<{ id: string; name: string; url: string }[]>([]);
-  const [albumVideos, setAlbumVideos] = useState<{ id: string; name: string; url: string }[]>([]);
+  // Full device album media (Android MediaStore with runtime permission) + Web fallback picked files
+  const [mediaPermissionGranted, setMediaPermissionGranted] = useState<boolean>(() =>
+    nativeBridge.hasMediaAccess(),
+  );
+  const [devicePhotos, setDevicePhotos] = useState<DevicePhotoItem[]>([]);
+  const [devicePhotoAlbums, setDevicePhotoAlbums] = useState<DevicePhotoAlbum[]>([]);
+  const [deviceVideos, setDeviceVideos] = useState<DeviceVideoItem[]>([]);
+  const [pickedPhotos, setPickedPhotos] = useState<DevicePhotoItem[]>([]);
+  const [pickedVideos, setPickedVideos] = useState<DeviceVideoItem[]>([]);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [activePhotoAlbumKey, setActivePhotoAlbumKey] = useState('__all__');
   const [photoSlideshow, setPhotoSlideshow] = useState(false);
+  const [photoHudVisible, setPhotoHudVisible] = useState(true);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const [videoHudMode, setVideoHudMode] = useState<'scrub' | 'volume'>('volume');
+  const [videoHudVisible, setVideoHudVisible] = useState(true);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
   const albumUrlsRef = useRef<string[]>([]);
+  const photoHudTimerRef = useRef<number | null>(null);
+  const videoHudTimerRef = useRef<number | null>(null);
 
   // Navigation stack
   const [stack, setStack] = useState<MenuScreen[]>([
@@ -324,21 +351,48 @@ export function App() {
     };
   }, []);
 
+  const allPhotos = useMemo(
+    () => [...pickedPhotos, ...devicePhotos],
+    [pickedPhotos, devicePhotos],
+  );
+
+  const allVideos = useMemo(
+    () => [...pickedVideos, ...deviceVideos],
+    [pickedVideos, deviceVideos],
+  );
+
+  const activeGridPhotos = useMemo(() => {
+    if (activePhotoAlbumKey === '__all__') return allPhotos;
+    return allPhotos.filter((p) => p.album === activePhotoAlbumKey);
+  }, [activePhotoAlbumKey, allPhotos]);
+
+  const showPhotoHudTemporarily = useCallback(() => {
+    setPhotoHudVisible(true);
+    if (photoHudTimerRef.current !== null) window.clearTimeout(photoHudTimerRef.current);
+    photoHudTimerRef.current = window.setTimeout(() => setPhotoHudVisible(false), 2200);
+  }, []);
+
+  const showVideoHudTemporarily = useCallback(() => {
+    setVideoHudVisible(true);
+    if (videoHudTimerRef.current !== null) window.clearTimeout(videoHudTimerRef.current);
+    videoHudTimerRef.current = window.setTimeout(() => setVideoHudVisible(false), 3000);
+  }, []);
+
   // Auto slideshow while Photo Viewer slideshow is enabled
   useEffect(() => {
-    if (currentScreen.type !== 'photo-viewer' || !photoSlideshow || albumPhotos.length <= 1) {
+    if (currentScreen.type !== 'photo-viewer' || !photoSlideshow || activeGridPhotos.length <= 1) {
       return;
     }
     const id = window.setInterval(() => {
-      setActivePhotoIndex((prev) => (prev + 1) % albumPhotos.length);
+      setActivePhotoIndex((prev) => (prev + 1) % activeGridPhotos.length);
     }, 3500);
     return () => window.clearInterval(id);
-  }, [albumPhotos.length, currentScreen.type, photoSlideshow]);
+  }, [activeGridPhotos.length, currentScreen.type, photoSlideshow]);
 
   const handlePickPhotos = useCallback(
     (files: FileList | null) => {
       if (!files || files.length === 0) return;
-      const added: { id: string; name: string; url: string }[] = [];
+      const added: DevicePhotoItem[] = [];
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/')) continue;
         const url = URL.createObjectURL(file);
@@ -346,21 +400,23 @@ export function App() {
         added.push({
           id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           name: file.name.replace(/\.[^/.]+$/, ''),
+          album: strings.photoLibrary,
+          thumbUrl: url,
           url,
         });
       }
       if (added.length > 0) {
-        setAlbumPhotos((prev) => [...added, ...prev]);
+        setPickedPhotos((prev) => [...added, ...prev]);
         showLcdToast(`${added.length} ${strings.photosAdded}`);
       }
     },
-    [showLcdToast, strings.photosAdded],
+    [showLcdToast, strings.photoLibrary, strings.photosAdded],
   );
 
   const handlePickVideos = useCallback(
     (files: FileList | null) => {
       if (!files || files.length === 0) return;
-      const added: { id: string; name: string; url: string }[] = [];
+      const added: DeviceVideoItem[] = [];
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('video/')) continue;
         const url = URL.createObjectURL(file);
@@ -368,15 +424,18 @@ export function App() {
         added.push({
           id: `vd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           name: file.name.replace(/\.[^/.]+$/, ''),
+          album: strings.videos,
+          duration: 0,
+          thumbUrl: '',
           url,
         });
       }
       if (added.length > 0) {
-        setAlbumVideos((prev) => [...added, ...prev]);
+        setPickedVideos((prev) => [...added, ...prev]);
         showLcdToast(`${added.length} ${strings.videosAdded}`);
       }
     },
-    [showLcdToast, strings.videosAdded],
+    [showLcdToast, strings.videos, strings.videosAdded],
   );
 
   // Subscribe to native Android/iOS events (volume, battery, external media, queue)
@@ -412,6 +471,14 @@ export function App() {
       } else if (event.type === 'externalMediaAccess') {
         setExternalMediaAccess(event.granted);
         setInstalledApps(nativeBridge.getInstalledMusicApps());
+      } else if (event.type === 'mediaPermission') {
+        setMediaPermissionGranted(event.granted);
+        if (event.granted) nativeBridge.refreshDeviceMedia();
+      } else if (event.type === 'deviceMedia') {
+        setMediaPermissionGranted(event.granted);
+        setDevicePhotoAlbums(Array.isArray(event.photoAlbums) ? event.photoAlbums : []);
+        setDevicePhotos(Array.isArray(event.photos) ? event.photos : []);
+        setDeviceVideos(Array.isArray(event.videos) ? event.videos : []);
       }
     });
     if (nativeBridge.isNative()) {
@@ -540,13 +607,14 @@ export function App() {
       return;
     }
     if (currentScreen.type === 'photo-viewer') {
-      if (albumPhotos.length > 1) {
+      if (activeGridPhotos.length > 1) {
         setPhotoSlideshow((prev) => {
           const next = !prev;
           showLcdToast(next ? strings.slideshowOn : strings.slideshowOff, 1400);
           return next;
         });
       }
+      showPhotoHudTemporarily();
       return;
     }
     if (currentScreen.type === 'video-viewer') {
@@ -554,6 +622,7 @@ export function App() {
       if (!v) return;
       if (v.paused) v.play().catch(() => {});
       else v.pause();
+      showVideoHudTemporarily();
       return;
     }
     if (!nativeBridge.externalMediaControl('toggle')) {
@@ -564,10 +633,12 @@ export function App() {
       );
     }
   }, [
-    albumPhotos.length,
+    activeGridPhotos.length,
     currentScreen.type,
     settings.language,
     showLcdToast,
+    showPhotoHudTemporarily,
+    showVideoHudTemporarily,
     strings.slideshowOff,
     strings.slideshowOn,
   ]);
@@ -579,16 +650,26 @@ export function App() {
       }
       return;
     }
-    if (currentScreen.type === 'photo-viewer' && albumPhotos.length > 0) {
-      setActivePhotoIndex((prev) => (prev + 1) % albumPhotos.length);
+    if (currentScreen.type === 'photo-viewer' && activeGridPhotos.length > 0) {
+      setActivePhotoIndex((prev) => (prev + 1) % activeGridPhotos.length);
+      showPhotoHudTemporarily();
       return;
     }
-    if (currentScreen.type === 'video-viewer' && albumVideos.length > 0) {
-      setActiveVideoIndex((prev) => (prev + 1) % albumVideos.length);
+    if (currentScreen.type === 'video-viewer' && allVideos.length > 0) {
+      setActiveVideoIndex((prev) => (prev + 1) % allVideos.length);
+      showVideoHudTemporarily();
       return;
     }
     nativeBridge.externalMediaControl('next');
-  }, [albumPhotos.length, albumVideos.length, currentScreen.type, swElapsedMs, swRunning]);
+  }, [
+    activeGridPhotos.length,
+    allVideos.length,
+    currentScreen.type,
+    showPhotoHudTemporarily,
+    showVideoHudTemporarily,
+    swElapsedMs,
+    swRunning,
+  ]);
 
   const handleTransportPrev = useCallback(() => {
     if (currentScreen.type === 'stopwatch') {
@@ -597,16 +678,24 @@ export function App() {
       setSwLaps([]);
       return;
     }
-    if (currentScreen.type === 'photo-viewer' && albumPhotos.length > 0) {
-      setActivePhotoIndex((prev) => (prev - 1 + albumPhotos.length) % albumPhotos.length);
+    if (currentScreen.type === 'photo-viewer' && activeGridPhotos.length > 0) {
+      setActivePhotoIndex((prev) => (prev - 1 + activeGridPhotos.length) % activeGridPhotos.length);
+      showPhotoHudTemporarily();
       return;
     }
-    if (currentScreen.type === 'video-viewer' && albumVideos.length > 0) {
-      setActiveVideoIndex((prev) => (prev - 1 + albumVideos.length) % albumVideos.length);
+    if (currentScreen.type === 'video-viewer' && allVideos.length > 0) {
+      setActiveVideoIndex((prev) => (prev - 1 + allVideos.length) % allVideos.length);
+      showVideoHudTemporarily();
       return;
     }
     nativeBridge.externalMediaControl('prev');
-  }, [albumPhotos.length, albumVideos.length, currentScreen.type]);
+  }, [
+    activeGridPhotos.length,
+    allVideos.length,
+    currentScreen.type,
+    showPhotoHudTemporarily,
+    showVideoHudTemporarily,
+  ]);
 
   const handleTransportSeek = useCallback((seconds: number) => {
     nativeBridge.externalMediaControl('seek', Math.max(0, seconds) * 1000);
@@ -848,34 +937,74 @@ export function App() {
     }
 
     if (type === 'photos') {
-      return [
-        { id: '__pick_photos__', label: strings.pickPhotos, hasArrow: true },
-        ...(plat === 'android'
-          ? [{ id: '__open_gallery_photo__', label: strings.openGalleryApp, hasArrow: true }]
-          : []),
-        ...albumPhotos.map((ph) => ({
-          id: ph.id,
-          label: ph.name,
-          artwork: ph.url,
+      const rows: ListMenuRow[] = [];
+      if (plat === 'android' && !mediaPermissionGranted) {
+        rows.push({
+          id: '__grant_media__',
+          label: strings.grantAlbumAccess,
+          subValue: strings.permissionNeeded,
           hasArrow: true,
-        })),
-      ];
+        });
+      }
+      if (allPhotos.length > 0) {
+        rows.push({
+          id: '__all_photos__',
+          label: strings.photoLibrary,
+          artwork: allPhotos[0].thumbUrl || allPhotos[0].url,
+          subValue: `${allPhotos.length}${strings.photosUnit}`,
+          hasArrow: true,
+        });
+        const mergedAlbums = new Map<string, { count: number; coverUrl: string }>();
+        for (const a of devicePhotoAlbums) {
+          mergedAlbums.set(a.name, { count: a.count, coverUrl: a.coverUrl });
+        }
+        if (pickedPhotos.length > 0) {
+          const prev = mergedAlbums.get(strings.photoLibrary);
+          mergedAlbums.set(strings.photoLibrary, {
+            count: (prev?.count || 0) + pickedPhotos.length,
+            coverUrl: pickedPhotos[0].thumbUrl || pickedPhotos[0].url,
+          });
+        }
+        for (const [albumName, info] of mergedAlbums.entries()) {
+          rows.push({
+            id: `alb:${albumName}`,
+            label: albumName,
+            artwork: info.coverUrl,
+            subValue: `${info.count}${strings.photosUnit}`,
+            hasArrow: true,
+          });
+        }
+      }
+      if (plat !== 'android') {
+        rows.push({ id: '__pick_photos__', label: strings.pickPhotoFolder, hasArrow: true });
+      }
+      return rows;
     }
 
     if (type === 'videos') {
-      return [
-        { id: '__pick_videos__', label: strings.pickVideos, hasArrow: true },
-        ...(plat === 'android'
-          ? [{ id: '__open_gallery_video__', label: strings.openGalleryApp, hasArrow: true }]
-          : []),
-        ...albumVideos.map((vd) => ({
+      const rows: ListMenuRow[] = [];
+      if (plat === 'android' && !mediaPermissionGranted) {
+        rows.push({
+          id: '__grant_media__',
+          label: strings.grantAlbumAccess,
+          subValue: strings.permissionNeeded,
+          hasArrow: true,
+        });
+      }
+      for (const vd of allVideos) {
+        rows.push({
           id: vd.id,
           label: vd.name,
-          badgeText: 'VID',
-          badgeColor: '#374151',
+          subtitle: vd.album || strings.videos,
+          artwork: vd.thumbUrl || undefined,
+          subValue: vd.duration > 0 ? formatDuration(vd.duration) : undefined,
           hasArrow: true,
-        })),
-      ];
+        });
+      }
+      if (plat !== 'android') {
+        rows.push({ id: '__pick_videos__', label: strings.pickVideoFolder, hasArrow: true });
+      }
+      return rows;
     }
 
     if (type === 'extras') {
@@ -1020,13 +1149,14 @@ export function App() {
     return [];
   }, [
     activeBadgeColor,
-    albumPhotos,
-    albumVideos,
+    allPhotos,
+    allVideos,
     battery.charging,
     battery.level,
     battery.supported,
     currentScreen.param,
     currentScreen.type,
+    devicePhotoAlbums,
     displayPlayback.currentTrack,
     externalMedia?.active,
     externalMedia?.album,
@@ -1040,7 +1170,9 @@ export function App() {
     externalQueue.items,
     externalQueue.title,
     installedApps,
+    mediaPermissionGranted,
     orderedExternalApps,
+    pickedPhotos,
     queueArtists,
     savedPlaylists,
     searchQuery,
@@ -1104,14 +1236,30 @@ export function App() {
         return;
       }
 
+      if (type === 'photo-grid') {
+        if (activeGridPhotos.length === 0) return;
+        const next = Math.max(0, Math.min(activeGridPhotos.length - 1, currentScreen.selectedIndex + dir));
+        updateCurrentIndex(next);
+        return;
+      }
+
       if (type === 'photo-viewer') {
-        if (albumPhotos.length > 0) {
-          setActivePhotoIndex((prev) => (prev + dir + albumPhotos.length) % albumPhotos.length);
+        if (activeGridPhotos.length > 0) {
+          setActivePhotoIndex((prev) => (prev + dir + activeGridPhotos.length) % activeGridPhotos.length);
+          showPhotoHudTemporarily();
         }
         return;
       }
 
       if (type === 'video-viewer') {
+        showVideoHudTemporarily();
+        if (videoHudMode === 'scrub' && videoElRef.current) {
+          const v = videoElRef.current;
+          if (Number.isFinite(v.duration) && v.duration > 0) {
+            v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + dir * 5));
+          }
+          return;
+        }
         const nextVol = Math.max(0, Math.min(1, Number((settings.volume + dir * 0.05).toFixed(2))));
         updateSettings({ volume: nextVol });
         nativeBridge.setSystemVolume(nextVol);
@@ -1129,8 +1277,8 @@ export function App() {
       updateCurrentIndex(next);
     },
     [
+      activeGridPhotos.length,
       activeListRows.length,
-      albumPhotos.length,
       currentScreen.selectedIndex,
       currentScreen.type,
       displayPlayback.currentTime,
@@ -1140,8 +1288,11 @@ export function App() {
       npMode,
       scheduleNpAutoReturn,
       settings.volume,
+      showPhotoHudTemporarily,
+      showVideoHudTemporarily,
       updateCurrentIndex,
       updateSettings,
+      videoHudMode,
     ],
   );
 
@@ -1155,38 +1306,7 @@ export function App() {
       showLcdToast(strings.playlistDeletedToast);
       return;
     }
-    if (currentScreen.type === 'photos') {
-      const row = activeListRows[currentScreen.selectedIndex];
-      if (!row || row.id.startsWith('__')) return;
-      setAlbumPhotos((prev) => {
-        const target = prev.find((p) => p.id === row.id);
-        if (target) {
-          try {
-            URL.revokeObjectURL(target.url);
-          } catch {
-            // ignore
-          }
-        }
-        return prev.filter((p) => p.id !== row.id);
-      });
-      triggerHaptic(settings.hapticLevel, 'confirm');
-      return;
-    }
-    if (currentScreen.type === 'videos') {
-      const row = activeListRows[currentScreen.selectedIndex];
-      if (!row || row.id.startsWith('__')) return;
-      setAlbumVideos((prev) => {
-        const target = prev.find((v) => v.id === row.id);
-        if (target) {
-          try {
-            URL.revokeObjectURL(target.url);
-          } catch {
-            // ignore
-          }
-        }
-        return prev.filter((v) => v.id !== row.id);
-      });
-      triggerHaptic(settings.hapticLevel, 'confirm');
+    if (currentScreen.type === 'photos' || currentScreen.type === 'videos') {
       return;
     }
     if (currentScreen.type === 'now-playing' && externalMedia?.packageName) {
@@ -1235,23 +1355,37 @@ export function App() {
         return;
       }
 
+      if (type === 'photo-grid') {
+        const photo = activeGridPhotos[index];
+        if (photo) {
+          setActivePhotoIndex(index);
+          setPhotoSlideshow(false);
+          showPhotoHudTemporarily();
+          pushScreen({
+            id: `pv_${Date.now()}`,
+            type: 'photo-viewer',
+            title: photo.name,
+            selectedIndex: 0,
+          });
+        }
+        return;
+      }
+
       if (type === 'photo-viewer') {
-        if (albumPhotos.length > 1) {
+        if (activeGridPhotos.length > 1) {
           setPhotoSlideshow((prev) => {
             const next = !prev;
             showLcdToast(next ? strings.slideshowOn : strings.slideshowOff, 1400);
             return next;
           });
         }
+        showPhotoHudTemporarily();
         return;
       }
 
       if (type === 'video-viewer') {
-        const v = videoElRef.current;
-        if (v) {
-          if (v.paused) v.play().catch(() => {});
-          else v.pause();
-        }
+        setVideoHudMode((prev) => (prev === 'volume' ? 'scrub' : 'volume'));
+        showVideoHudTemporarily();
         return;
       }
 
@@ -1417,44 +1551,56 @@ export function App() {
       }
 
       if (type === 'photos') {
+        if (row.id === '__grant_media__') {
+          nativeBridge.requestMediaAccess();
+          return;
+        }
         if (row.id === '__pick_photos__') {
           photoInputRef.current?.click();
           return;
         }
-        if (row.id === '__open_gallery_photo__') {
-          nativeBridge.openDeviceGallery('photo');
-          return;
-        }
-        const phIdx = albumPhotos.findIndex((p) => p.id === row.id);
-        if (phIdx >= 0) {
-          setActivePhotoIndex(phIdx);
-          setPhotoSlideshow(false);
+        if (row.id === '__all_photos__') {
+          setActivePhotoAlbumKey('__all__');
           pushScreen({
-            id: `pv_${Date.now()}`,
-            type: 'photo-viewer',
-            title: albumPhotos[phIdx].name,
+            id: `pg_all_${Date.now()}`,
+            type: 'photo-grid',
+            title: strings.photoLibrary,
             selectedIndex: 0,
           });
+          return;
+        }
+        if (row.id.startsWith('alb:')) {
+          const albName = row.id.slice(4);
+          setActivePhotoAlbumKey(albName);
+          pushScreen({
+            id: `pg_${Date.now()}`,
+            type: 'photo-grid',
+            title: albName,
+            selectedIndex: 0,
+          });
+          return;
         }
         return;
       }
 
       if (type === 'videos') {
+        if (row.id === '__grant_media__') {
+          nativeBridge.requestMediaAccess();
+          return;
+        }
         if (row.id === '__pick_videos__') {
           videoInputRef.current?.click();
           return;
         }
-        if (row.id === '__open_gallery_video__') {
-          nativeBridge.openDeviceGallery('video');
-          return;
-        }
-        const vdIdx = albumVideos.findIndex((v) => v.id === row.id);
+        const vdIdx = allVideos.findIndex((v) => v.id === row.id);
         if (vdIdx >= 0) {
           setActiveVideoIndex(vdIdx);
+          setVideoHudMode('volume');
+          showVideoHudTemporarily();
           pushScreen({
             id: `vv_${Date.now()}`,
             type: 'video-viewer',
-            title: albumVideos[vdIdx].name,
+            title: allVideos[vdIdx].name,
             selectedIndex: 0,
           });
         }
@@ -1535,9 +1681,9 @@ export function App() {
       }
     },
     [
+      activeGridPhotos,
       activeListRows,
-      albumPhotos,
-      albumVideos,
+      allVideos,
       currentScreen.type,
       externalMedia,
       externalQueue.items,
@@ -1550,6 +1696,8 @@ export function App() {
       scheduleNpAutoReturn,
       settings,
       showLcdToast,
+      showPhotoHudTemporarily,
+      showVideoHudTemporarily,
       strings,
       updateSettings,
     ],
@@ -1684,8 +1832,8 @@ export function App() {
             currentTrack={displayPlayback.currentTrack}
             theme={settings.theme}
             externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
-            photoUrls={albumPhotos.map((p) => p.url)}
-            videoCount={albumVideos.length}
+            photoUrls={allPhotos.map((p) => p.thumbUrl || p.url)}
+            videoCount={allVideos.length}
             lang={settings.language}
             onItemClick={(idx) => {
               resetBacklightTimer();
@@ -1819,8 +1967,26 @@ export function App() {
       );
     }
 
+    if (currentScreen.type === 'photo-grid') {
+      return (
+        <div key={key} className={`h-full w-full ${enterClass}`}>
+          <PhotoGridView
+            photos={activeGridPhotos}
+            selectedIndex={currentScreen.selectedIndex}
+            emptyText={strings.noPhotos}
+            onSelectPhoto={(idx) => {
+              resetBacklightTimer();
+              triggerHaptic(settings.hapticLevel, 'tap');
+              updateCurrentIndex(idx);
+              executeSelectAt(idx);
+            }}
+          />
+        </div>
+      );
+    }
+
     if (currentScreen.type === 'photo-viewer') {
-      const photo = albumPhotos[activePhotoIndex % Math.max(1, albumPhotos.length)];
+      const photo = activeGridPhotos[activePhotoIndex % Math.max(1, activeGridPhotos.length)];
       return (
         <div
           key={key}
@@ -1833,10 +1999,14 @@ export function App() {
                 alt={photo.name}
                 className="h-full w-full object-contain"
               />
-              <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between rounded-[2px] bg-black/60 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+              <div
+                className={`pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-between rounded-[2px] bg-black/65 px-2 py-0.5 text-[9.5px] font-semibold text-white transition-opacity duration-300 ${
+                  photoHudVisible ? 'opacity-100' : 'opacity-0'
+                }`}
+              >
                 <span className="truncate">{photo.name}</span>
                 <span className="ml-2 shrink-0 tabular-nums">
-                  {activePhotoIndex + 1} / {albumPhotos.length}
+                  {activePhotoIndex + 1} / {activeGridPhotos.length}
                   {photoSlideshow ? ' · ▶' : ''}
                 </span>
               </div>
@@ -1849,36 +2019,24 @@ export function App() {
     }
 
     if (currentScreen.type === 'video-viewer') {
-      const video = albumVideos[activeVideoIndex % Math.max(1, albumVideos.length)];
+      const video = allVideos[activeVideoIndex % Math.max(1, allVideos.length)] || null;
       return (
-        <div
-          key={key}
-          className={`relative flex h-full w-full items-center justify-center bg-black ${enterClass}`}
-        >
-          {video ? (
-            <>
-              <video
-                ref={videoElRef}
-                src={video.url}
-                autoPlay
-                playsInline
-                className="h-full w-full object-contain"
-                onEnded={() => {
-                  if (albumVideos.length > 1) {
-                    setActiveVideoIndex((prev) => (prev + 1) % albumVideos.length);
-                  }
-                }}
-              />
-              <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between rounded-[2px] bg-black/55 px-2 py-0.5 text-[9px] font-semibold text-white">
-                <span className="truncate">{video.name}</span>
-                <span className="ml-2 shrink-0 tabular-nums">
-                  {activeVideoIndex + 1} / {albumVideos.length}
-                </span>
-              </div>
-            </>
-          ) : (
-            <p className="text-[11px] font-semibold text-zinc-400">{strings.noVideos}</p>
-          )}
+        <div key={key} className={`h-full w-full ${enterClass}`}>
+          <VideoPlayerView
+            video={video}
+            index={activeVideoIndex}
+            total={allVideos.length}
+            videoRef={videoElRef}
+            hudMode={videoHudMode}
+            hudVisible={videoHudVisible}
+            volume={settings.volume}
+            emptyText={strings.noVideos}
+            onEnded={() => {
+              if (allVideos.length > 1) {
+                setActiveVideoIndex((prev) => (prev + 1) % allVideos.length);
+              }
+            }}
+          />
         </div>
       );
     }

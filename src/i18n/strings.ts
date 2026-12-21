@@ -180,6 +180,13 @@ const dict = {
     slideshowOff: '슬라이드쇼 꺼짐',
     photosAdded: '사진이 추가되었습니다',
     videosAdded: '동영상이 추가되었습니다',
+    photoLibrary: '사진 보관함',
+    grantAlbumAccess: '앨범 접근 권한 허용',
+    albumAccessDesc: '기기의 모든 사진과 동영상을 보려면 권한을 허용하세요',
+    photosUnit: '장',
+    videosUnit: '개',
+    pickPhotoFolder: '+ 앨범 / 사진 불러오기',
+    pickVideoFolder: '+ 앨범 / 동영상 불러오기',
   },
   en: {
     ipod: 'iPod',
@@ -317,6 +324,13 @@ const dict = {
     slideshowOff: 'Slideshow Off',
     photosAdded: 'Photos added',
     videosAdded: 'Videos added',
+    photoLibrary: 'Photo Library',
+    grantAlbumAccess: 'Allow Album Access',
+    albumAccessDesc: 'Allow access to view all photos & videos',
+    photosUnit: '',
+    videosUnit: '',
+    pickPhotoFolder: '+ Load Photos',
+    pickVideoFolder: '+ Load Videos',
   },
 } as const;
 
