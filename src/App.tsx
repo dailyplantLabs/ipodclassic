@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, X } from '@phosphor-icons/react';
+import { Clock, Keyboard, MusicNotes, X } from '@phosphor-icons/react';
 import type {
   BacklightTimer,
   BrightnessLevel,
@@ -42,6 +42,17 @@ import { getThemeTokens } from './theme/themeTokens';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
 const STORAGE_EXTERNAL_PLAYLISTS = 'ipod_external_playlists_v1';
+const LEGACY_DEMO_KEYS = [
+  'ipod_classic_custom_tracks_v1',
+  'ipod_classic_custom_playlists_v1',
+  'ipod_classic_ratings_v1',
+  'ipod_classic_onthego_v1',
+  'ipod_spotify_auth_v1',
+  'ipod_spotify_client_id',
+  'ipod_youtube_auth_v1',
+  'ipod_youtube_client_id',
+  'ipod_yt_api_key_v1',
+];
 
 interface SavedPlaylistLink {
   id: string;
@@ -66,17 +77,6 @@ function detectPlaylistBadge(rawUrl: string): { badgeText: string; badgeColor: s
   if (lower.includes('soundcloud.com')) return { badgeText: 'SC', badgeColor: '#ea580c' };
   return { badgeText: 'PL', badgeColor: '#52525b' };
 }
-const LEGACY_DEMO_KEYS = [
-  'ipod_classic_custom_tracks_v1',
-  'ipod_classic_custom_playlists_v1',
-  'ipod_classic_ratings_v1',
-  'ipod_classic_onthego_v1',
-  'ipod_spotify_auth_v1',
-  'ipod_spotify_client_id',
-  'ipod_youtube_auth_v1',
-  'ipod_youtube_client_id',
-  'ipod_yt_api_key_v1',
-];
 
 const DEFAULT_SETTINGS: IPodSettings = {
   theme: 'silver',
@@ -99,6 +99,15 @@ const BACKLIGHT_ORDER: BacklightTimer[] = ['always', '5s', '10s', '20s', 'off'];
 const BRIGHTNESS_ORDER: BrightnessLevel[] = [100, 75, 50, 25];
 const HAPTIC_ORDER: HapticLevel[] = ['off', 'light', 'medium', 'strong'];
 
+function formatStopwatch(ms: number): string {
+  const totalCs = Math.floor(Math.max(0, ms) / 10);
+  const cs = totalCs % 100;
+  const totalSec = Math.floor(totalCs / 100);
+  const sec = totalSec % 60;
+  const min = Math.floor(totalSec / 60);
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+}
+
 function resolveScreenTitle(
   screen: MenuScreen,
   strings: I18nStrings,
@@ -114,14 +123,38 @@ function resolveScreenTitle(
         : strings.ipod;
     case 'music':
       return strings.music;
-    case 'now-playing':
-      return strings.nowPlaying;
+    case 'coverflow':
+      return strings.coverFlow;
     case 'playlists':
       return strings.playlists;
+    case 'artists':
+      return strings.artists;
+    case 'artist-detail':
+      return screen.title || strings.artists;
+    case 'albums':
+      return strings.albums;
+    case 'songs':
+      return strings.songs;
+    case 'search':
+      return strings.search;
+    case 'videos':
+      return strings.videos;
+    case 'photos':
+      return strings.photos;
+    case 'podcasts':
+      return strings.podcasts;
+    case 'extras':
+      return strings.extras;
+    case 'clock':
+      return strings.clock;
+    case 'stopwatch':
+      return strings.stopwatch;
     case 'external-queue':
       return strings.liveQueue;
     case 'external-apps':
       return strings.musicApps;
+    case 'now-playing':
+      return strings.nowPlaying;
     case 'settings':
       return strings.settings;
     case 'about':
@@ -168,12 +201,21 @@ export function App() {
   const [newPlName, setNewPlName] = useState('');
   const [newPlUrl, setNewPlUrl] = useState('');
   const [newPlError, setNewPlError] = useState<string | null>(null);
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [externalMediaAccess, setExternalMediaAccess] = useState<boolean>(() =>
     nativeBridge.hasNotificationListenerAccess(),
   );
   const [installedApps, setInstalledApps] = useState<string[]>(() =>
     nativeBridge.getInstalledMusicApps(),
   );
+
+  // Extras: Clock & Stopwatch states
+  const [clockNow, setClockNow] = useState(() => new Date());
+  const [swElapsedMs, setSwElapsedMs] = useState(0);
+  const [swRunning, setSwRunning] = useState(false);
+  const [swLaps, setSwLaps] = useState<number[]>([]);
+  const swStartRef = useRef<number>(0);
 
   // Navigation stack
   const [stack, setStack] = useState<MenuScreen[]>([
@@ -195,6 +237,8 @@ export function App() {
   const battery = useBatteryStatus();
   const strings = t(settings.language);
   const tk = getThemeTokens(settings.theme);
+
+  const currentScreen = stack[stack.length - 1];
 
   const showLcdToast = useCallback((msg: string, ms = 2200) => {
     setLcdToast(msg);
@@ -239,7 +283,25 @@ export function App() {
     nativeBridge.setThemeColor(themeColorMap[settings.theme] || '#d4d7dc', tk.isLight);
   }, [settings.theme, tk.deskBg, tk.isLight]);
 
-  // Subscribe to native Android/iOS events (volume, battery, external media)
+  // Live Clock timer when Clock screen is open
+  useEffect(() => {
+    if (currentScreen.type !== 'clock') return;
+    setClockNow(new Date());
+    const id = window.setInterval(() => setClockNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, [currentScreen.type]);
+
+  // Real Stopwatch timer
+  useEffect(() => {
+    if (!swRunning) return;
+    swStartRef.current = performance.now() - swElapsedMs;
+    const id = window.setInterval(() => {
+      setSwElapsedMs(performance.now() - swStartRef.current);
+    }, 33);
+    return () => window.clearInterval(id);
+  }, [swRunning]);
+
+  // Subscribe to native Android/iOS events (volume, battery, external media, queue)
   useEffect(() => {
     const unsub = nativeBridge.subscribe((event) => {
       if (event.type === 'volume') {
@@ -381,8 +443,24 @@ export function App() {
     return findExternalAppByPackage(externalMedia.packageName)?.shortLabel || 'APP';
   }, [externalMedia?.active, externalMedia?.packageName]);
 
-  // External transport actions
+  // Unique artists extracted from live external queue + active track
+  const queueArtists = useMemo(() => {
+    const set = new Set<string>();
+    if (externalMedia?.active && externalMedia.artist.trim()) {
+      set.add(externalMedia.artist.trim());
+    }
+    for (const item of externalQueue.items) {
+      if (item.artist.trim()) set.add(item.artist.trim());
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [externalMedia?.active, externalMedia?.artist, externalQueue.items]);
+
+  // External transport actions (with Stopwatch overrides when on stopwatch screen)
   const handleTransportPlayPause = useCallback(() => {
+    if (currentScreen.type === 'stopwatch') {
+      setSwRunning((prev) => !prev);
+      return;
+    }
     if (!nativeBridge.externalMediaControl('toggle')) {
       showLcdToast(
         settings.language === 'ko'
@@ -390,15 +468,27 @@ export function App() {
           : 'Control active music apps inside the Android shell',
       );
     }
-  }, [settings.language, showLcdToast]);
+  }, [currentScreen.type, settings.language, showLcdToast]);
 
   const handleTransportNext = useCallback(() => {
+    if (currentScreen.type === 'stopwatch') {
+      if (swRunning) {
+        setSwLaps((prev) => [swElapsedMs, ...prev].slice(0, 8));
+      }
+      return;
+    }
     nativeBridge.externalMediaControl('next');
-  }, []);
+  }, [currentScreen.type, swElapsedMs, swRunning]);
 
   const handleTransportPrev = useCallback(() => {
+    if (currentScreen.type === 'stopwatch') {
+      setSwRunning(false);
+      setSwElapsedMs(0);
+      setSwLaps([]);
+      return;
+    }
     nativeBridge.externalMediaControl('prev');
-  }, []);
+  }, [currentScreen.type]);
 
   const handleTransportSeek = useCallback((seconds: number) => {
     nativeBridge.externalMediaControl('seek', Math.max(0, seconds) * 1000);
@@ -433,8 +523,6 @@ export function App() {
   }, []);
 
   // Navigation helpers
-  const currentScreen = stack[stack.length - 1];
-
   const pushScreen = useCallback((screen: MenuScreen) => {
     setNavDir('push');
     setStack((prev) => [...prev, screen]);
@@ -477,15 +565,19 @@ export function App() {
     };
   }, []);
 
-  // Classic iPod main menu order (external music apps live strictly inside Settings)
+  // Authentic Apple iPod Classic (6th/7th Gen) Main Menu — exact 8 items, external music apps strictly inside Settings
   const mainItems = useMemo<MainMenuItem[]>(
     () => [
       { id: 'music', label: strings.music, preview: 'music' },
-      { id: 'playlists', label: strings.playlists, preview: 'playlists' },
+      { id: 'videos', label: strings.videos, preview: 'videos' },
+      { id: 'photos', label: strings.photos, preview: 'photos' },
+      { id: 'podcasts', label: strings.podcasts, preview: 'podcasts' },
+      { id: 'extras', label: strings.extras, preview: 'extras' },
       { id: 'settings', label: strings.settings, preview: 'settings' },
+      { id: 'shuffle', label: strings.shuffleSongs, preview: 'shuffle' },
       { id: 'now-playing', label: strings.nowPlaying, preview: 'now-playing' },
     ],
-    [strings.music, strings.nowPlaying, strings.playlists, strings.settings],
+    [strings],
   );
 
   // Build ordered external music apps list (installed first on Android)
@@ -504,28 +596,17 @@ export function App() {
 
     if (type === 'music') {
       return [
-        {
-          id: 'playlists',
-          label: strings.playlists,
-          subValue: `${savedPlaylists.length}`,
-          hasArrow: true,
-        },
-        {
-          id: 'external-queue',
-          label: strings.liveQueue,
-          subValue: `${externalQueue.items.length} ${strings.tracks}`,
-          hasArrow: true,
-        },
-        {
-          id: 'now-playing',
-          label: strings.nowPlaying,
-          hasArrow: true,
-        },
+        { id: 'coverflow', label: strings.coverFlow, hasArrow: true },
+        { id: 'playlists', label: strings.playlists, hasArrow: true },
+        { id: 'artists', label: strings.artists, hasArrow: true },
+        { id: 'albums', label: strings.albums, hasArrow: true },
+        { id: 'songs', label: strings.songs, hasArrow: true },
+        { id: 'search', label: strings.search, hasArrow: true },
       ];
     }
 
     if (type === 'playlists') {
-      const rows: ListMenuRow[] = [
+      return [
         {
           id: '__live_queue__',
           label: externalQueue.title
@@ -547,7 +628,91 @@ export function App() {
           hasArrow: true,
         })),
       ];
-      return rows;
+    }
+
+    if (type === 'artists') {
+      return queueArtists.map((artist) => ({
+        id: artist,
+        label: artist,
+        hasArrow: true,
+      }));
+    }
+
+    if (type === 'artist-detail') {
+      const targetArtist = currentScreen.param || '';
+      return externalQueue.items
+        .filter((it) => it.artist.trim() === targetArtist)
+        .map((it) => ({
+          id: String(it.id),
+          label: it.title,
+          subtitle: it.artist || undefined,
+          isNowPlaying: it.id === externalQueue.activeQueueId,
+        }));
+    }
+
+    if (type === 'albums') {
+      if (externalMedia?.active && externalMedia.album.trim()) {
+        return [
+          {
+            id: '__current_album__',
+            label: externalMedia.album,
+            subtitle: externalMedia.artist || externalMedia.sourceApp,
+            artwork: externalMedia.artwork || undefined,
+            hasArrow: true,
+          },
+        ];
+      }
+      return [];
+    }
+
+    if (type === 'songs') {
+      if (externalQueue.items.length > 0) {
+        return externalQueue.items.map((item) => ({
+          id: String(item.id),
+          label: item.title,
+          subtitle: item.artist || undefined,
+          isNowPlaying: item.id === externalQueue.activeQueueId,
+        }));
+      }
+      if (displayPlayback.currentTrack) {
+        return [
+          {
+            id: '__current_track__',
+            label: displayPlayback.currentTrack.title,
+            subtitle: displayPlayback.currentTrack.artist || undefined,
+            artwork: displayPlayback.currentTrack.artwork || undefined,
+            isNowPlaying: true,
+          },
+        ];
+      }
+      return [];
+    }
+
+    if (type === 'search') {
+      const q = searchQuery.trim().toLowerCase();
+      const matchedPlaylists = savedPlaylists
+        .filter((pl) => !q || pl.name.toLowerCase().includes(q))
+        .map((pl) => ({
+          id: `pl:${pl.id}`,
+          label: pl.name,
+          badgeText: pl.badgeText,
+          badgeColor: pl.badgeColor,
+          hasArrow: true,
+        }));
+      const matchedQueue = externalQueue.items
+        .filter(
+          (it) =>
+            !q ||
+            it.title.toLowerCase().includes(q) ||
+            it.artist.toLowerCase().includes(q),
+        )
+        .map((it) => ({
+          id: `q:${it.id}`,
+          label: it.title,
+          subtitle: it.artist || undefined,
+          isNowPlaying: it.id === externalQueue.activeQueueId,
+        }));
+      return [...matchedPlaylists, ...matchedQueue];
     }
 
     if (type === 'external-queue') {
@@ -557,6 +722,17 @@ export function App() {
         subtitle: item.artist || undefined,
         isNowPlaying: item.id === externalQueue.activeQueueId,
       }));
+    }
+
+    if (type === 'videos' || type === 'photos' || type === 'podcasts') {
+      return [];
+    }
+
+    if (type === 'extras') {
+      return [
+        { id: 'clock', label: strings.clock, hasArrow: true },
+        { id: 'stopwatch', label: strings.stopwatch, hasArrow: true },
+      ];
     }
 
     if (type === 'external-apps') {
@@ -708,8 +884,13 @@ export function App() {
     battery.level,
     battery.supported,
     canPromptInstall,
+    currentScreen.param,
     currentScreen.type,
+    displayPlayback.currentTrack,
     externalMedia?.active,
+    externalMedia?.album,
+    externalMedia?.artist,
+    externalMedia?.artwork,
     externalMedia?.packageName,
     externalMedia?.playing,
     externalMedia?.sourceApp,
@@ -720,7 +901,9 @@ export function App() {
     installedApps,
     isInstalled,
     orderedExternalApps,
+    queueArtists,
     savedPlaylists,
+    searchQuery,
     settings.backlightTimer,
     settings.brightness,
     settings.clickerEnabled,
@@ -759,6 +942,16 @@ export function App() {
         setShowVolumeBar(true);
         if (volTimerRef.current) window.clearTimeout(volTimerRef.current);
         volTimerRef.current = window.setTimeout(() => setShowVolumeBar(false), 1800);
+        return;
+      }
+
+      if (type === 'coverflow') {
+        if (dir > 0) nativeBridge.externalMediaControl('next');
+        else nativeBridge.externalMediaControl('prev');
+        return;
+      }
+
+      if (type === 'clock' || type === 'stopwatch') {
         return;
       }
 
@@ -828,28 +1021,54 @@ export function App() {
         return;
       }
 
+      if (type === 'coverflow') {
+        setNpMode('progress');
+        pushScreen({
+          id: `np_${Date.now()}`,
+          type: 'now-playing',
+          title: strings.nowPlaying,
+          selectedIndex: 0,
+        });
+        return;
+      }
+
+      if (type === 'stopwatch') {
+        setSwRunning((prev) => !prev);
+        return;
+      }
+
+      if (type === 'clock') {
+        return;
+      }
+
       if (type === 'main') {
         const item = mainItems[index];
         if (!item) return;
         if (item.id === 'music') {
-          pushScreen({
-            id: 'music',
-            type: 'music',
-            title: strings.music,
-            selectedIndex: 0,
-          });
-        } else if (item.id === 'playlists') {
-          pushScreen({
-            id: 'playlists',
-            type: 'playlists',
-            title: strings.playlists,
-            selectedIndex: 0,
-          });
+          pushScreen({ id: 'music', type: 'music', title: strings.music, selectedIndex: 0 });
+        } else if (item.id === 'videos') {
+          pushScreen({ id: 'videos', type: 'videos', title: strings.videos, selectedIndex: 0 });
+        } else if (item.id === 'photos') {
+          pushScreen({ id: 'photos', type: 'photos', title: strings.photos, selectedIndex: 0 });
+        } else if (item.id === 'podcasts') {
+          pushScreen({ id: 'podcasts', type: 'podcasts', title: strings.podcasts, selectedIndex: 0 });
+        } else if (item.id === 'extras') {
+          pushScreen({ id: 'extras', type: 'extras', title: strings.extras, selectedIndex: 0 });
         } else if (item.id === 'settings') {
+          pushScreen({ id: 'settings', type: 'settings', title: strings.settings, selectedIndex: 0 });
+        } else if (item.id === 'shuffle') {
+          if (externalQueue.items.length > 0) {
+            const pick =
+              externalQueue.items[Math.floor(Math.random() * externalQueue.items.length)];
+            nativeBridge.skipToQueueItem(pick.id);
+          } else {
+            nativeBridge.externalMediaControl('next');
+          }
+          setNpMode('progress');
           pushScreen({
-            id: 'settings',
-            type: 'settings',
-            title: strings.settings,
+            id: `np_${Date.now()}`,
+            type: 'now-playing',
+            title: strings.nowPlaying,
             selectedIndex: 0,
           });
         } else if (item.id === 'now-playing') {
@@ -868,28 +1087,20 @@ export function App() {
       if (!row) return;
 
       if (type === 'music') {
-        if (row.id === 'playlists') {
-          pushScreen({
-            id: 'playlists',
-            type: 'playlists',
-            title: strings.playlists,
-            selectedIndex: 0,
-          });
-        } else if (row.id === 'external-queue') {
-          pushScreen({
-            id: 'external-queue',
-            type: 'external-queue',
-            title: externalQueue.title || strings.liveQueue,
-            selectedIndex: 0,
-          });
-        } else if (row.id === 'now-playing') {
-          setNpMode('progress');
-          pushScreen({
-            id: `np_${Date.now()}`,
-            type: 'now-playing',
-            title: strings.nowPlaying,
-            selectedIndex: 0,
-          });
+        if (row.id === 'coverflow') {
+          pushScreen({ id: 'coverflow', type: 'coverflow', title: strings.coverFlow, selectedIndex: 0 });
+        } else if (row.id === 'playlists') {
+          pushScreen({ id: 'playlists', type: 'playlists', title: strings.playlists, selectedIndex: 0 });
+        } else if (row.id === 'artists') {
+          pushScreen({ id: 'artists', type: 'artists', title: strings.artists, selectedIndex: 0 });
+        } else if (row.id === 'albums') {
+          pushScreen({ id: 'albums', type: 'albums', title: strings.albums, selectedIndex: 0 });
+        } else if (row.id === 'songs') {
+          pushScreen({ id: 'songs', type: 'songs', title: strings.songs, selectedIndex: 0 });
+        } else if (row.id === 'search') {
+          setSearchQuery('');
+          pushScreen({ id: 'search', type: 'search', title: strings.search, selectedIndex: 0 });
+          setShowSearchModal(true);
         }
         return;
       }
@@ -920,17 +1131,75 @@ export function App() {
         return;
       }
 
-      if (type === 'external-queue') {
-        const qId = Number(row.id);
-        if (Number.isFinite(qId)) {
-          nativeBridge.skipToQueueItem(qId);
-          setNpMode('progress');
-          pushScreen({
-            id: `np_${Date.now()}`,
-            type: 'now-playing',
-            title: strings.nowPlaying,
-            selectedIndex: 0,
-          });
+      if (type === 'artists') {
+        pushScreen({
+          id: `art_${row.id}`,
+          type: 'artist-detail',
+          title: row.label,
+          selectedIndex: 0,
+          param: row.id,
+        });
+        return;
+      }
+
+      if (type === 'albums') {
+        setNpMode('progress');
+        pushScreen({
+          id: `np_${Date.now()}`,
+          type: 'now-playing',
+          title: strings.nowPlaying,
+          selectedIndex: 0,
+        });
+        return;
+      }
+
+      if (type === 'external-queue' || type === 'songs' || type === 'artist-detail') {
+        if (row.id !== '__current_track__') {
+          const qId = Number(row.id);
+          if (Number.isFinite(qId)) {
+            nativeBridge.skipToQueueItem(qId);
+          }
+        }
+        setNpMode('progress');
+        pushScreen({
+          id: `np_${Date.now()}`,
+          type: 'now-playing',
+          title: strings.nowPlaying,
+          selectedIndex: 0,
+        });
+        return;
+      }
+
+      if (type === 'search') {
+        if (row.id.startsWith('pl:')) {
+          const plId = row.id.slice(3);
+          const pl = savedPlaylists.find((p) => p.id === plId);
+          if (pl) {
+            triggerHaptic(settings.hapticLevel, 'confirm');
+            showLcdToast(`${pl.name} ${strings.launchingApp}`, 1800);
+            nativeBridge.openExternalUrl(pl.url);
+          }
+        } else if (row.id.startsWith('q:')) {
+          const qId = Number(row.id.slice(2));
+          if (Number.isFinite(qId)) {
+            nativeBridge.skipToQueueItem(qId);
+            setNpMode('progress');
+            pushScreen({
+              id: `np_${Date.now()}`,
+              type: 'now-playing',
+              title: strings.nowPlaying,
+              selectedIndex: 0,
+            });
+          }
+        }
+        return;
+      }
+
+      if (type === 'extras') {
+        if (row.id === 'clock') {
+          pushScreen({ id: 'clock', type: 'clock', title: strings.clock, selectedIndex: 0 });
+        } else if (row.id === 'stopwatch') {
+          pushScreen({ id: 'stopwatch', type: 'stopwatch', title: strings.stopwatch, selectedIndex: 0 });
         }
         return;
       }
@@ -1011,6 +1280,7 @@ export function App() {
       canPromptInstall,
       currentScreen.type,
       externalMedia,
+      externalQueue.items,
       externalQueue.title,
       isInstalled,
       launchExternalApp,
@@ -1021,14 +1291,7 @@ export function App() {
       scheduleNpAutoReturn,
       settings,
       showLcdToast,
-      strings.about,
-      strings.launchingApp,
-      strings.liveQueue,
-      strings.music,
-      strings.musicApps,
-      strings.nowPlaying,
-      strings.playlists,
-      strings.settings,
+      strings,
       triggerInstall,
       updateSettings,
     ],
@@ -1082,11 +1345,15 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if ((showShortcutsModal || showInstallModal || showAddPlaylistModal) && e.key === 'Escape') {
+      if (
+        (showShortcutsModal || showInstallModal || showAddPlaylistModal || showSearchModal) &&
+        e.key === 'Escape'
+      ) {
         e.preventDefault();
         setShowShortcutsModal(false);
         setShowInstallModal(false);
         setShowAddPlaylistModal(false);
+        setShowSearchModal(false);
         return;
       }
       if (
@@ -1143,6 +1410,7 @@ export function App() {
     popScreen,
     showAddPlaylistModal,
     showInstallModal,
+    showSearchModal,
     showShortcutsModal,
   ]);
 
@@ -1160,8 +1428,6 @@ export function App() {
             currentTrack={displayPlayback.currentTrack}
             theme={settings.theme}
             externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
-            savedPlaylistsCount={savedPlaylists.length}
-            liveQueueCount={externalQueue.items.length}
             lang={settings.language}
             onItemClick={(idx) => {
               resetBacklightTimer();
@@ -1170,6 +1436,102 @@ export function App() {
               executeSelectAt(idx);
             }}
           />
+        </div>
+      );
+    }
+
+    if (currentScreen.type === 'coverflow') {
+      const tr = displayPlayback.currentTrack;
+      return (
+        <div
+          key={key}
+          className={`flex h-full w-full flex-col items-center justify-center bg-zinc-950 px-4 text-center text-white ${enterClass}`}
+        >
+          {tr ? (
+            <>
+              <div className="mb-3 [perspective:420px]">
+                <div className="h-[116px] w-[116px] overflow-hidden rounded-[4px] border border-white/25 bg-zinc-800 shadow-2xl">
+                  {tr.artwork ? (
+                    <img
+                      src={tr.artwork}
+                      alt={tr.title}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-zinc-400">
+                      <MusicNotes size={36} weight="fill" />
+                    </div>
+                  )}
+                </div>
+              </div>
+              <p className="w-full truncate text-[12.5px] font-extrabold">{tr.title}</p>
+              <p className="w-full truncate text-[10.5px] text-zinc-300">{tr.artist}</p>
+              {tr.album && (
+                <p className="w-full truncate text-[9.5px] text-zinc-400">{tr.album}</p>
+              )}
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <MusicNotes size={36} weight="duotone" className="text-zinc-500" />
+              <p className="text-[11.5px] font-semibold text-zinc-300">{strings.noCoverFlow}</p>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    if (currentScreen.type === 'clock') {
+      const hh = String(clockNow.getHours()).padStart(2, '0');
+      const mm = String(clockNow.getMinutes()).padStart(2, '0');
+      const ss = String(clockNow.getSeconds()).padStart(2, '0');
+      const dateStr = clockNow.toLocaleDateString(
+        settings.language === 'ko' ? 'ko-KR' : 'en-US',
+        { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' },
+      );
+      return (
+        <div
+          key={key}
+          className={`flex h-full w-full flex-col items-center justify-center gap-2 bg-zinc-950 px-4 text-center text-white ${enterClass}`}
+        >
+          <Clock size={26} weight="duotone" className="text-sky-400" />
+          <p className="text-[38px] font-extrabold leading-none tracking-tight tabular-nums">
+            {hh}:{mm}
+            <span className="ml-1 text-[20px] font-semibold text-zinc-400">{ss}</span>
+          </p>
+          <p className="text-[11px] font-medium text-zinc-300">{dateStr}</p>
+        </div>
+      );
+    }
+
+    if (currentScreen.type === 'stopwatch') {
+      return (
+        <div
+          key={key}
+          className={`flex h-full w-full flex-col justify-between bg-white px-4 py-3 text-zinc-900 ${enterClass}`}
+        >
+          <div className="text-center">
+            <p className="text-[32px] font-extrabold leading-tight tracking-tight tabular-nums text-zinc-950">
+              {formatStopwatch(swElapsedMs)}
+            </p>
+            <p className="mt-0.5 text-[9.5px] font-semibold text-zinc-500">
+              {strings.stopwatchStart} · {strings.stopwatchLap}
+            </p>
+          </div>
+          <div className="mt-2 min-h-0 flex-1 overflow-y-auto border-t border-zinc-200 pt-1.5">
+            {swLaps.length === 0 ? (
+              <p className="pt-4 text-center text-[10px] text-zinc-400">-</p>
+            ) : (
+              swLaps.map((lapMs, i) => (
+                <div
+                  key={`${lapMs}-${i}`}
+                  className="flex items-center justify-between border-b border-zinc-100 py-1 text-[11px] font-semibold tabular-nums"
+                >
+                  <span className="text-zinc-500">Lap {swLaps.length - i}</span>
+                  <span>{formatStopwatch(lapMs)}</span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       );
     }
@@ -1197,16 +1559,23 @@ export function App() {
       );
     }
 
+    const emptyText =
+      currentScreen.type === 'external-queue'
+        ? strings.queueUnsupportedHint
+        : currentScreen.type === 'videos'
+          ? strings.noVideos
+          : currentScreen.type === 'photos'
+            ? strings.noPhotos
+            : currentScreen.type === 'podcasts'
+              ? strings.noPodcasts
+              : strings.emptyList;
+
     return (
       <div key={key} className={`h-full w-full ${enterClass}`}>
         <ListMenuView
           rows={activeListRows}
           selectedIndex={currentScreen.selectedIndex}
-          emptyText={
-            currentScreen.type === 'external-queue'
-              ? strings.queueUnsupportedHint
-              : strings.emptyList
-          }
+          emptyText={emptyText}
           onRowClick={(idx) => {
             resetBacklightTimer();
             triggerHaptic(settings.hapticLevel, 'tap');
@@ -1233,7 +1602,7 @@ export function App() {
             className="hidden rounded-full px-3 py-1 text-[11px] font-medium sm:inline"
             style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
           >
-            {strings.externalControllerTag} · YouTube Music · Spotify · 멜론 · 지니 · FLO · Apple Music
+            iPod Classic
           </span>
         </div>
 
@@ -1332,6 +1701,72 @@ export function App() {
           </IPodHardware>
         </div>
       </main>
+
+      {/* Search Modal (Queue & Saved Playlists) */}
+      {showSearchModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          onClick={() => setShowSearchModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: tk.hubBg, borderColor: tk.border, color: tk.text }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-bold" style={{ color: tk.text }}>
+                {strings.search}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowSearchModal(false)}
+                className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
+                style={{ color: tk.textMuted }}
+                aria-label="Close search modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setShowSearchModal(false);
+              }}
+              placeholder={strings.searchQueuePlaceholder}
+              className="w-full rounded-lg border px-3 py-2 text-xs outline-none"
+              style={{
+                backgroundColor: tk.cardBg,
+                borderColor: tk.border,
+                color: tk.text,
+              }}
+              autoFocus
+            />
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setShowSearchModal(false);
+                }}
+                className="cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold"
+                style={{ borderColor: tk.border, color: tk.textMuted }}
+              >
+                {strings.cancelBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSearchModal(false)}
+                className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold text-white"
+                style={{ backgroundColor: tk.accent }}
+              >
+                {strings.search}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Playlist Shortcut Modal */}
       {showAddPlaylistModal && (

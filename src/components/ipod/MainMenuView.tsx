@@ -1,11 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CaretRight, MusicNotes } from '@phosphor-icons/react';
+import {
+  CaretRight,
+  Clock,
+  FilmSlate,
+  Images,
+  MicrophoneStage,
+  MusicNotes,
+  Shuffle,
+} from '@phosphor-icons/react';
 import type { IPodTheme, Track } from '../../types/music';
 
 export interface MainMenuItem {
   id: string;
   label: string;
-  preview: 'music' | 'playlists' | 'settings' | 'now-playing';
+  preview:
+    | 'music'
+    | 'videos'
+    | 'photos'
+    | 'podcasts'
+    | 'extras'
+    | 'settings'
+    | 'shuffle'
+    | 'now-playing';
 }
 
 interface MainMenuViewProps {
@@ -14,8 +30,6 @@ interface MainMenuViewProps {
   currentTrack: Track | null;
   theme: IPodTheme;
   externalSourceApp?: string | null;
-  savedPlaylistsCount?: number;
-  liveQueueCount?: number;
   lang?: 'ko' | 'en';
   onItemClick: (index: number) => void;
 }
@@ -27,24 +41,41 @@ const THEME_PREVIEW_COLOR: Record<IPodTheme, string> = {
   white: '#f4f5f7',
 };
 
+function formatClockTime(d: Date): string {
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
 export const MainMenuView: React.FC<MainMenuViewProps> = ({
   items,
   selectedIndex,
   currentTrack,
   theme,
   externalSourceApp,
-  savedPlaylistsCount = 0,
-  liveQueueCount = 0,
   lang = 'ko',
   onItemClick,
 }) => {
   const menuListRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const [artFailed, setArtFailed] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  const activeItem = items[selectedIndex] || items[0];
+  const isExtras = activeItem?.preview === 'extras';
 
   useEffect(() => {
     setArtFailed(false);
   }, [currentTrack?.id, currentTrack?.artwork]);
+
+  // Live ticking clock while Extras is highlighted (classic 6th Gen iPod signature)
+  useEffect(() => {
+    if (!isExtras) return;
+    setNow(new Date());
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isExtras]);
 
   useEffect(() => {
     const container = menuListRef.current;
@@ -58,8 +89,6 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
       container.scrollTop = elBottom - container.clientHeight;
     }
   }, [selectedIndex, items.length]);
-
-  const activeItem = items[selectedIndex] || items[0];
 
   const renderPreview = () => {
     const mode = activeItem?.preview;
@@ -112,31 +141,71 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
       );
     }
 
-    if (mode === 'playlists') {
+    if (mode === 'videos') {
       return (
-        <div className="flex h-full flex-col justify-center gap-2 bg-zinc-100 px-3">
-          <div className="rounded-[6px] border border-zinc-200 bg-white p-2.5 shadow-xs">
-            <p className="text-[9.5px] font-bold text-zinc-500">
-              {lang === 'ko' ? '현재 앱 대기열' : 'Current App Queue'}
-            </p>
-            <p className="mt-0.5 text-[16px] font-extrabold leading-tight text-zinc-900 tabular-nums">
-              {liveQueueCount}
-              <span className="ml-1 text-[10px] font-semibold text-zinc-500">
-                {lang === 'ko' ? '곡' : 'tracks'}
-              </span>
-            </p>
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
+            <FilmSlate size={34} weight="duotone" />
           </div>
-          <div className="rounded-[6px] border border-zinc-200 bg-white p-2.5 shadow-xs">
-            <p className="text-[9.5px] font-bold text-zinc-500">
-              {lang === 'ko' ? '저장된 플레이리스트' : 'Saved Playlists'}
-            </p>
-            <p className="mt-0.5 text-[16px] font-extrabold leading-tight text-zinc-900 tabular-nums">
-              {savedPlaylistsCount}
-              <span className="ml-1 text-[10px] font-semibold text-zinc-500">
-                {lang === 'ko' ? '개' : 'links'}
-              </span>
-            </p>
+          <p className="text-[11px] font-bold text-zinc-700">
+            {lang === 'ko' ? '동영상' : 'Videos'}
+          </p>
+        </div>
+      );
+    }
+
+    if (mode === 'photos') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
+            <Images size={34} weight="duotone" />
           </div>
+          <p className="text-[11px] font-bold text-zinc-700">
+            {lang === 'ko' ? '사진' : 'Photos'}
+          </p>
+        </div>
+      );
+    }
+
+    if (mode === 'podcasts') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
+            <MicrophoneStage size={34} weight="duotone" />
+          </div>
+          <p className="text-[11px] font-bold text-zinc-700">
+            {lang === 'ko' ? '팟캐스트' : 'Podcasts'}
+          </p>
+        </div>
+      );
+    }
+
+    if (mode === 'extras') {
+      const dateStr = now.toLocaleDateString(lang === 'ko' ? 'ko-KR' : 'en-US', {
+        month: 'short',
+        day: 'numeric',
+        weekday: 'short',
+      });
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-1.5 bg-zinc-900 px-3 text-center text-white">
+          <Clock size={26} weight="duotone" className="text-sky-400" />
+          <p className="text-[20px] font-extrabold tracking-tight tabular-nums leading-none">
+            {formatClockTime(now)}
+          </p>
+          <p className="text-[10px] font-semibold text-zinc-300">{dateStr}</p>
+        </div>
+      );
+    }
+
+    if (mode === 'shuffle') {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-sky-600 shadow-xs">
+            <Shuffle size={34} weight="bold" />
+          </div>
+          <p className="text-[11px] font-bold text-zinc-700">
+            {lang === 'ko' ? '노래 임의 재생' : 'Shuffle Songs'}
+          </p>
         </div>
       );
     }
@@ -160,7 +229,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 
   return (
     <div className="flex h-full w-full bg-white text-zinc-900">
-      {/* Left 50%: Scrollable menu */}
+      {/* Left 50%: Scrollable classic iPod menu */}
       <div
         ref={menuListRef}
         className="ipod-scroll h-full w-1/2 overflow-x-hidden overflow-y-auto border-r border-zinc-300 bg-white"
@@ -188,7 +257,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
         })}
       </div>
 
-      {/* Right 50%: Dynamic preview */}
+      {/* Right 50%: Dynamic classic preview */}
       <div className="h-full w-1/2 overflow-hidden">{renderPreview()}</div>
     </div>
   );
