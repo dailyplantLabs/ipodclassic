@@ -33,6 +33,7 @@ import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
@@ -44,6 +45,7 @@ import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -162,6 +164,30 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingShortcutName: String = ""
     private var pendingShortcutUrl: String = ""
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val webFileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val cb = filePathCallback
+        filePathCallback = null
+        if (cb == null) return@registerForActivityResult
+        if (result.resultCode != RESULT_OK || result.data == null) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val data = result.data!!
+        val uris = mutableListOf<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).uri?.let { uris.add(it) }
+            }
+        } else {
+            data.data?.let { uris.add(it) }
+        }
+        cb.onReceiveValue(if (uris.isNotEmpty()) uris.toTypedArray() else null)
+    }
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var sessionsListenerRegistered = false
@@ -388,7 +414,38 @@ class MainActivity : AppCompatActivity() {
             cookieManager.setAcceptCookie(true)
             cookieManager.setAcceptThirdPartyCookies(this, true)
             addJavascriptInterface(AndroidBridge(), "IPodAndroidBridge")
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = filePathCallback
+                    val accept = fileChooserParams?.acceptTypes
+                        ?.firstOrNull { it.isNotBlank() }
+                        ?.trim()
+                        ?: "*/*"
+                    val mimeType = when {
+                        accept.startsWith("image/") -> "image/*"
+                        accept.startsWith("video/") -> "video/*"
+                        else -> "*/*"
+                    }
+                    val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = mimeType
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                    return try {
+                        webFileChooserLauncher.launch(Intent.createChooser(intent, "앨범에서 선택"))
+                        true
+                    } catch (_: Exception) {
+                        this@MainActivity.filePathCallback?.onReceiveValue(null)
+                        this@MainActivity.filePathCallback = null
+                        false
+                    }
+                }
+            }
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     super.onPageStarted(view, url, favicon)
@@ -600,6 +657,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         activityDestroyed = true
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
         mainHandler.removeCallbacks(playbackApplyRunnable)
         stopExternalMediaMonitoring()
         switcherDialog?.dismiss()
@@ -1627,6 +1686,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openDeviceGallery(kind: String) {
+            if (!isBridgeAllowed(currentMainUrl)) return
+            mainHandler.post { openDeviceGalleryInternal(kind) }
+        }
+
+        @JavascriptInterface
         fun openSiteSwitcher() {
             if (!isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { showSiteSwitcherDialog() }
@@ -1645,6 +1710,25 @@ class MainActivity : AppCompatActivity() {
                 // Coalesce rapid play/pause/track-change bursts into one service update
                 mainHandler.removeCallbacks(playbackApplyRunnable)
                 mainHandler.postDelayed(playbackApplyRunnable, 180)
+            }
+        }
+    }
+
+    private fun openDeviceGalleryInternal(kind: String) {
+        val targetUri = if (kind == "video") {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, targetUri))
+        } catch (_: Exception) {
+            try {
+                startActivity(
+                    Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY)
+                )
+            } catch (_: Exception) {
+                Toast.makeText(this, "갤러리 앱을 열 수 없습니다", Toast.LENGTH_SHORT).show()
             }
         }
     }

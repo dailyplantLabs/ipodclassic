@@ -3,7 +3,6 @@ import {
   CaretRight,
   FilmSlate,
   Images,
-  MicrophoneStage,
   MusicNotes,
   Shuffle,
 } from '@phosphor-icons/react';
@@ -16,7 +15,6 @@ export interface MainMenuItem {
     | 'music'
     | 'videos'
     | 'photos'
-    | 'podcasts'
     | 'extras'
     | 'settings'
     | 'shuffle'
@@ -29,6 +27,8 @@ interface MainMenuViewProps {
   currentTrack: Track | null;
   theme: IPodTheme;
   externalSourceApp?: string | null;
+  photoUrls?: string[];
+  videoCount?: number;
   lang?: 'ko' | 'en';
   onItemClick: (index: number) => void;
 }
@@ -141,16 +141,28 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   currentTrack,
   theme,
   externalSourceApp,
+  photoUrls = [],
+  videoCount = 0,
   lang = 'ko',
   onItemClick,
 }) => {
   const menuListRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const [artFailed, setArtFailed] = useState(false);
+  const [photoSlideIdx, setPhotoSlideIdx] = useState(0);
   const [now, setNow] = useState(() => new Date());
 
   const activeItem = items[selectedIndex] || items[0];
   const isExtras = activeItem?.preview === 'extras';
+  const isPhotos = activeItem?.preview === 'photos';
+
+  useEffect(() => {
+    if (!isPhotos || photoUrls.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setPhotoSlideIdx((prev) => (prev + 1) % photoUrls.length);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [isPhotos, photoUrls.length]);
 
   useEffect(() => {
     setArtFailed(false);
@@ -235,27 +247,36 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
           <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '동영상' : 'Videos'}
           </p>
+          {videoCount > 0 && (
+            <span className="rounded-[2px] bg-[#1d6fe0] px-1.5 py-[1px] text-[9px] font-bold text-white tabular-nums">
+              {videoCount}
+            </span>
+          )}
         </div>
       );
     }
 
     if (mode === 'photos') {
+      if (photoUrls.length > 0) {
+        const currentUrl = photoUrls[photoSlideIdx % photoUrls.length];
+        return (
+          <div className="relative h-full w-full overflow-hidden bg-black">
+            <img
+              src={currentUrl}
+              alt="Album preview"
+              className="h-full w-full object-cover"
+            />
+            <span className="absolute right-2 bottom-2 rounded-[2px] bg-black/70 px-1.5 py-[1px] text-[9px] font-bold text-white tabular-nums">
+              {photoUrls.length}
+            </span>
+          </div>
+        );
+      }
       return (
         <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
           <Images size={54} weight="fill" className="text-[#4f5866] drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
           <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '사진' : 'Photos'}
-          </p>
-        </div>
-      );
-    }
-
-    if (mode === 'podcasts') {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
-          <MicrophoneStage size={54} weight="fill" className="text-[#4f5866] drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
-          <p className="text-[11px] font-bold text-[#3f4652]">
-            {lang === 'ko' ? '팟캐스트' : 'Podcasts'}
           </p>
         </div>
       );

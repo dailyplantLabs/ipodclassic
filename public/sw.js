@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ipod-classic-shell-v20';
+const CACHE_NAME = 'ipod-classic-shell-v21';
 const PRECACHE_URLS = [
   './',
   './index.html',

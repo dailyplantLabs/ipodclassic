@@ -139,10 +139,12 @@ function resolveScreenTitle(
       return strings.search;
     case 'videos':
       return strings.videos;
+    case 'video-viewer':
+      return screen.title || strings.videos;
     case 'photos':
       return strings.photos;
-    case 'podcasts':
-      return strings.podcasts;
+    case 'photo-viewer':
+      return screen.title || strings.photos;
     case 'extras':
       return strings.extras;
     case 'clock':
@@ -216,6 +218,17 @@ export function App() {
   const [swRunning, setSwRunning] = useState(false);
   const [swLaps, setSwLaps] = useState<number[]>([]);
   const swStartRef = useRef<number>(0);
+
+  // Album-linked Photos & Videos (0 demo items)
+  const [albumPhotos, setAlbumPhotos] = useState<{ id: string; name: string; url: string }[]>([]);
+  const [albumVideos, setAlbumVideos] = useState<{ id: string; name: string; url: string }[]>([]);
+  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+  const [photoSlideshow, setPhotoSlideshow] = useState(false);
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const videoElRef = useRef<HTMLVideoElement | null>(null);
+  const albumUrlsRef = useRef<string[]>([]);
 
   // Navigation stack
   const [stack, setStack] = useState<MenuScreen[]>([
@@ -300,6 +313,74 @@ export function App() {
     }, 33);
     return () => window.clearInterval(id);
   }, [swRunning]);
+
+  // Revoke object URLs on unmount
+  useEffect(() => {
+    return () => {
+      for (const u of albumUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  // Auto slideshow while Photo Viewer slideshow is enabled
+  useEffect(() => {
+    if (currentScreen.type !== 'photo-viewer' || !photoSlideshow || albumPhotos.length <= 1) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setActivePhotoIndex((prev) => (prev + 1) % albumPhotos.length);
+    }, 3500);
+    return () => window.clearInterval(id);
+  }, [albumPhotos.length, currentScreen.type, photoSlideshow]);
+
+  const handlePickPhotos = useCallback(
+    (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      const added: { id: string; name: string; url: string }[] = [];
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) continue;
+        const url = URL.createObjectURL(file);
+        albumUrlsRef.current.push(url);
+        added.push({
+          id: `ph_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name.replace(/\.[^/.]+$/, ''),
+          url,
+        });
+      }
+      if (added.length > 0) {
+        setAlbumPhotos((prev) => [...added, ...prev]);
+        showLcdToast(`${added.length} ${strings.photosAdded}`);
+      }
+    },
+    [showLcdToast, strings.photosAdded],
+  );
+
+  const handlePickVideos = useCallback(
+    (files: FileList | null) => {
+      if (!files || files.length === 0) return;
+      const added: { id: string; name: string; url: string }[] = [];
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('video/')) continue;
+        const url = URL.createObjectURL(file);
+        albumUrlsRef.current.push(url);
+        added.push({
+          id: `vd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: file.name.replace(/\.[^/.]+$/, ''),
+          url,
+        });
+      }
+      if (added.length > 0) {
+        setAlbumVideos((prev) => [...added, ...prev]);
+        showLcdToast(`${added.length} ${strings.videosAdded}`);
+      }
+    },
+    [showLcdToast, strings.videosAdded],
+  );
 
   // Subscribe to native Android/iOS events (volume, battery, external media, queue)
   useEffect(() => {
@@ -455,10 +536,27 @@ export function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [externalMedia?.active, externalMedia?.artist, externalQueue.items]);
 
-  // External transport actions (with Stopwatch overrides when on stopwatch screen)
+  // External transport actions (with Stopwatch / Photo / Video overrides)
   const handleTransportPlayPause = useCallback(() => {
     if (currentScreen.type === 'stopwatch') {
       setSwRunning((prev) => !prev);
+      return;
+    }
+    if (currentScreen.type === 'photo-viewer') {
+      if (albumPhotos.length > 1) {
+        setPhotoSlideshow((prev) => {
+          const next = !prev;
+          showLcdToast(next ? strings.slideshowOn : strings.slideshowOff, 1400);
+          return next;
+        });
+      }
+      return;
+    }
+    if (currentScreen.type === 'video-viewer') {
+      const v = videoElRef.current;
+      if (!v) return;
+      if (v.paused) v.play().catch(() => {});
+      else v.pause();
       return;
     }
     if (!nativeBridge.externalMediaControl('toggle')) {
@@ -468,7 +566,14 @@ export function App() {
           : 'Control active music apps inside the Android shell',
       );
     }
-  }, [currentScreen.type, settings.language, showLcdToast]);
+  }, [
+    albumPhotos.length,
+    currentScreen.type,
+    settings.language,
+    showLcdToast,
+    strings.slideshowOff,
+    strings.slideshowOn,
+  ]);
 
   const handleTransportNext = useCallback(() => {
     if (currentScreen.type === 'stopwatch') {
@@ -477,8 +582,16 @@ export function App() {
       }
       return;
     }
+    if (currentScreen.type === 'photo-viewer' && albumPhotos.length > 0) {
+      setActivePhotoIndex((prev) => (prev + 1) % albumPhotos.length);
+      return;
+    }
+    if (currentScreen.type === 'video-viewer' && albumVideos.length > 0) {
+      setActiveVideoIndex((prev) => (prev + 1) % albumVideos.length);
+      return;
+    }
     nativeBridge.externalMediaControl('next');
-  }, [currentScreen.type, swElapsedMs, swRunning]);
+  }, [albumPhotos.length, albumVideos.length, currentScreen.type, swElapsedMs, swRunning]);
 
   const handleTransportPrev = useCallback(() => {
     if (currentScreen.type === 'stopwatch') {
@@ -487,8 +600,16 @@ export function App() {
       setSwLaps([]);
       return;
     }
+    if (currentScreen.type === 'photo-viewer' && albumPhotos.length > 0) {
+      setActivePhotoIndex((prev) => (prev - 1 + albumPhotos.length) % albumPhotos.length);
+      return;
+    }
+    if (currentScreen.type === 'video-viewer' && albumVideos.length > 0) {
+      setActiveVideoIndex((prev) => (prev - 1 + albumVideos.length) % albumVideos.length);
+      return;
+    }
     nativeBridge.externalMediaControl('prev');
-  }, [currentScreen.type]);
+  }, [albumPhotos.length, albumVideos.length, currentScreen.type]);
 
   const handleTransportSeek = useCallback((seconds: number) => {
     nativeBridge.externalMediaControl('seek', Math.max(0, seconds) * 1000);
@@ -529,9 +650,15 @@ export function App() {
   }, []);
 
   const popScreen = useCallback(() => {
+    if (currentScreen.type === 'video-viewer' && videoElRef.current) {
+      videoElRef.current.pause();
+    }
+    if (currentScreen.type === 'photo-viewer') {
+      setPhotoSlideshow(false);
+    }
     setNavDir('pop');
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  }, []);
+  }, [currentScreen.type]);
 
   const popToMain = useCallback(() => {
     setNavDir('pop');
@@ -565,13 +692,12 @@ export function App() {
     };
   }, []);
 
-  // Authentic Apple iPod Classic (6th/7th Gen) Main Menu — exact 8 items, external music apps strictly inside Settings
+  // Authentic iPod Classic Main Menu (Podcasts removed; Photos/Videos linked to device album; Music Apps strictly inside Settings)
   const mainItems = useMemo<MainMenuItem[]>(
     () => [
       { id: 'music', label: strings.music, preview: 'music' },
       { id: 'videos', label: strings.videos, preview: 'videos' },
       { id: 'photos', label: strings.photos, preview: 'photos' },
-      { id: 'podcasts', label: strings.podcasts, preview: 'podcasts' },
       { id: 'extras', label: strings.extras, preview: 'extras' },
       { id: 'settings', label: strings.settings, preview: 'settings' },
       { id: 'shuffle', label: strings.shuffleSongs, preview: 'shuffle' },
@@ -724,8 +850,35 @@ export function App() {
       }));
     }
 
-    if (type === 'videos' || type === 'photos' || type === 'podcasts') {
-      return [];
+    if (type === 'photos') {
+      return [
+        { id: '__pick_photos__', label: strings.pickPhotos, hasArrow: true },
+        ...(plat === 'android'
+          ? [{ id: '__open_gallery_photo__', label: strings.openGalleryApp, hasArrow: true }]
+          : []),
+        ...albumPhotos.map((ph) => ({
+          id: ph.id,
+          label: ph.name,
+          artwork: ph.url,
+          hasArrow: true,
+        })),
+      ];
+    }
+
+    if (type === 'videos') {
+      return [
+        { id: '__pick_videos__', label: strings.pickVideos, hasArrow: true },
+        ...(plat === 'android'
+          ? [{ id: '__open_gallery_video__', label: strings.openGalleryApp, hasArrow: true }]
+          : []),
+        ...albumVideos.map((vd) => ({
+          id: vd.id,
+          label: vd.name,
+          badgeText: 'VID',
+          badgeColor: '#374151',
+          hasArrow: true,
+        })),
+      ];
     }
 
     if (type === 'extras') {
@@ -880,6 +1033,8 @@ export function App() {
     return [];
   }, [
     activeBadgeColor,
+    albumPhotos,
+    albumVideos,
     battery.charging,
     battery.level,
     battery.supported,
@@ -913,16 +1068,29 @@ export function App() {
     strings,
   ]);
 
-  // Hold Next / Prev -> seek ±6s
+  // Hold Next / Prev -> seek ±6s (video or external audio)
   const handleSeekHold = useCallback(
     (dir: 1 | -1) => {
+      if (currentScreen.type === 'video-viewer' && videoElRef.current) {
+        const v = videoElRef.current;
+        if (Number.isFinite(v.duration) && v.duration > 0) {
+          v.currentTime = Math.max(0, Math.min(v.duration, v.currentTime + dir * 5));
+        }
+        return;
+      }
       if (!displayPlayback.currentTrack || displayPlayback.duration <= 0) return;
       handleTransportSeek(displayPlayback.currentTime + dir * 6);
       setSeekIndicator(dir > 0 ? 'ff' : 'rw');
       if (seekIndTimerRef.current !== null) window.clearTimeout(seekIndTimerRef.current);
       seekIndTimerRef.current = window.setTimeout(() => setSeekIndicator(null), 500);
     },
-    [displayPlayback.currentTime, displayPlayback.currentTrack, displayPlayback.duration, handleTransportSeek],
+    [
+      currentScreen.type,
+      displayPlayback.currentTime,
+      displayPlayback.currentTrack,
+      displayPlayback.duration,
+      handleTransportSeek,
+    ],
   );
 
   // Wheel rotation handler
@@ -951,6 +1119,21 @@ export function App() {
         return;
       }
 
+      if (type === 'photo-viewer') {
+        if (albumPhotos.length > 0) {
+          setActivePhotoIndex((prev) => (prev + dir + albumPhotos.length) % albumPhotos.length);
+        }
+        return;
+      }
+
+      if (type === 'video-viewer') {
+        const nextVol = Math.max(0, Math.min(1, Number((settings.volume + dir * 0.05).toFixed(2))));
+        updateSettings({ volume: nextVol });
+        nativeBridge.setSystemVolume(nextVol);
+        if (videoElRef.current) videoElRef.current.volume = nextVol;
+        return;
+      }
+
       if (type === 'clock' || type === 'stopwatch') {
         return;
       }
@@ -962,6 +1145,7 @@ export function App() {
     },
     [
       activeListRows.length,
+      albumPhotos.length,
       currentScreen.selectedIndex,
       currentScreen.type,
       displayPlayback.currentTime,
@@ -976,7 +1160,7 @@ export function App() {
     ],
   );
 
-  // Center long-press: Now Playing opens active app; Playlists deletes saved shortcut
+  // Center long-press: Now Playing opens active app; Playlists/Photos/Videos delete item
   const handleSelectLongPress = useCallback(() => {
     if (currentScreen.type === 'playlists') {
       const row = activeListRows[currentScreen.selectedIndex];
@@ -984,6 +1168,40 @@ export function App() {
       setSavedPlaylists((prev) => prev.filter((pl) => pl.id !== row.id));
       triggerHaptic(settings.hapticLevel, 'confirm');
       showLcdToast(strings.playlistDeletedToast);
+      return;
+    }
+    if (currentScreen.type === 'photos') {
+      const row = activeListRows[currentScreen.selectedIndex];
+      if (!row || row.id.startsWith('__')) return;
+      setAlbumPhotos((prev) => {
+        const target = prev.find((p) => p.id === row.id);
+        if (target) {
+          try {
+            URL.revokeObjectURL(target.url);
+          } catch {
+            // ignore
+          }
+        }
+        return prev.filter((p) => p.id !== row.id);
+      });
+      triggerHaptic(settings.hapticLevel, 'confirm');
+      return;
+    }
+    if (currentScreen.type === 'videos') {
+      const row = activeListRows[currentScreen.selectedIndex];
+      if (!row || row.id.startsWith('__')) return;
+      setAlbumVideos((prev) => {
+        const target = prev.find((v) => v.id === row.id);
+        if (target) {
+          try {
+            URL.revokeObjectURL(target.url);
+          } catch {
+            // ignore
+          }
+        }
+        return prev.filter((v) => v.id !== row.id);
+      });
+      triggerHaptic(settings.hapticLevel, 'confirm');
       return;
     }
     if (currentScreen.type === 'now-playing' && externalMedia?.packageName) {
@@ -1032,6 +1250,26 @@ export function App() {
         return;
       }
 
+      if (type === 'photo-viewer') {
+        if (albumPhotos.length > 1) {
+          setPhotoSlideshow((prev) => {
+            const next = !prev;
+            showLcdToast(next ? strings.slideshowOn : strings.slideshowOff, 1400);
+            return next;
+          });
+        }
+        return;
+      }
+
+      if (type === 'video-viewer') {
+        const v = videoElRef.current;
+        if (v) {
+          if (v.paused) v.play().catch(() => {});
+          else v.pause();
+        }
+        return;
+      }
+
       if (type === 'stopwatch') {
         setSwRunning((prev) => !prev);
         return;
@@ -1050,8 +1288,6 @@ export function App() {
           pushScreen({ id: 'videos', type: 'videos', title: strings.videos, selectedIndex: 0 });
         } else if (item.id === 'photos') {
           pushScreen({ id: 'photos', type: 'photos', title: strings.photos, selectedIndex: 0 });
-        } else if (item.id === 'podcasts') {
-          pushScreen({ id: 'podcasts', type: 'podcasts', title: strings.podcasts, selectedIndex: 0 });
         } else if (item.id === 'extras') {
           pushScreen({ id: 'extras', type: 'extras', title: strings.extras, selectedIndex: 0 });
         } else if (item.id === 'settings') {
@@ -1195,6 +1431,51 @@ export function App() {
         return;
       }
 
+      if (type === 'photos') {
+        if (row.id === '__pick_photos__') {
+          photoInputRef.current?.click();
+          return;
+        }
+        if (row.id === '__open_gallery_photo__') {
+          nativeBridge.openDeviceGallery('photo');
+          return;
+        }
+        const phIdx = albumPhotos.findIndex((p) => p.id === row.id);
+        if (phIdx >= 0) {
+          setActivePhotoIndex(phIdx);
+          setPhotoSlideshow(false);
+          pushScreen({
+            id: `pv_${Date.now()}`,
+            type: 'photo-viewer',
+            title: albumPhotos[phIdx].name,
+            selectedIndex: 0,
+          });
+        }
+        return;
+      }
+
+      if (type === 'videos') {
+        if (row.id === '__pick_videos__') {
+          videoInputRef.current?.click();
+          return;
+        }
+        if (row.id === '__open_gallery_video__') {
+          nativeBridge.openDeviceGallery('video');
+          return;
+        }
+        const vdIdx = albumVideos.findIndex((v) => v.id === row.id);
+        if (vdIdx >= 0) {
+          setActiveVideoIndex(vdIdx);
+          pushScreen({
+            id: `vv_${Date.now()}`,
+            type: 'video-viewer',
+            title: albumVideos[vdIdx].name,
+            selectedIndex: 0,
+          });
+        }
+        return;
+      }
+
       if (type === 'extras') {
         if (row.id === 'clock') {
           pushScreen({ id: 'clock', type: 'clock', title: strings.clock, selectedIndex: 0 });
@@ -1277,6 +1558,8 @@ export function App() {
     },
     [
       activeListRows,
+      albumPhotos,
+      albumVideos,
       canPromptInstall,
       currentScreen.type,
       externalMedia,
@@ -1428,6 +1711,8 @@ export function App() {
             currentTrack={displayPlayback.currentTrack}
             theme={settings.theme}
             externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
+            photoUrls={albumPhotos.map((p) => p.url)}
+            videoCount={albumVideos.length}
             lang={settings.language}
             onItemClick={(idx) => {
               resetBacklightTimer();
@@ -1561,6 +1846,70 @@ export function App() {
       );
     }
 
+    if (currentScreen.type === 'photo-viewer') {
+      const photo = albumPhotos[activePhotoIndex % Math.max(1, albumPhotos.length)];
+      return (
+        <div
+          key={key}
+          className={`relative flex h-full w-full items-center justify-center bg-black ${enterClass}`}
+        >
+          {photo ? (
+            <>
+              <img
+                src={photo.url}
+                alt={photo.name}
+                className="h-full w-full object-contain"
+              />
+              <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between rounded-[2px] bg-black/60 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                <span className="truncate">{photo.name}</span>
+                <span className="ml-2 shrink-0 tabular-nums">
+                  {activePhotoIndex + 1} / {albumPhotos.length}
+                  {photoSlideshow ? ' · ▶' : ''}
+                </span>
+              </div>
+            </>
+          ) : (
+            <p className="text-[11px] font-semibold text-zinc-400">{strings.noPhotos}</p>
+          )}
+        </div>
+      );
+    }
+
+    if (currentScreen.type === 'video-viewer') {
+      const video = albumVideos[activeVideoIndex % Math.max(1, albumVideos.length)];
+      return (
+        <div
+          key={key}
+          className={`relative flex h-full w-full items-center justify-center bg-black ${enterClass}`}
+        >
+          {video ? (
+            <>
+              <video
+                ref={videoElRef}
+                src={video.url}
+                autoPlay
+                playsInline
+                className="h-full w-full object-contain"
+                onEnded={() => {
+                  if (albumVideos.length > 1) {
+                    setActiveVideoIndex((prev) => (prev + 1) % albumVideos.length);
+                  }
+                }}
+              />
+              <div className="absolute right-2 bottom-1.5 left-2 flex items-center justify-between rounded-[2px] bg-black/55 px-2 py-0.5 text-[9px] font-semibold text-white">
+                <span className="truncate">{video.name}</span>
+                <span className="ml-2 shrink-0 tabular-nums">
+                  {activeVideoIndex + 1} / {albumVideos.length}
+                </span>
+              </div>
+            </>
+          ) : (
+            <p className="text-[11px] font-semibold text-zinc-400">{strings.noVideos}</p>
+          )}
+        </div>
+      );
+    }
+
     const emptyText =
       currentScreen.type === 'external-queue'
         ? strings.queueUnsupportedHint
@@ -1568,9 +1917,7 @@ export function App() {
           ? strings.noVideos
           : currentScreen.type === 'photos'
             ? strings.noPhotos
-            : currentScreen.type === 'podcasts'
-              ? strings.noPodcasts
-              : strings.emptyList;
+            : strings.emptyList;
 
     return (
       <div key={key} className={`h-full w-full ${enterClass}`}>
@@ -1594,6 +1941,30 @@ export function App() {
       className="relative flex h-[100dvh] flex-col overflow-hidden transition-colors duration-200 md:h-auto md:min-h-[100dvh] md:overflow-visible"
       style={{ backgroundColor: tk.deskBg, color: tk.text }}
     >
+      {/* Hidden native album pickers (works on Android WebView, iOS Safari, Desktop) */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handlePickPhotos(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={videoInputRef}
+        type="file"
+        accept="video/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          handlePickVideos(e.target.files);
+          e.target.value = '';
+        }}
+      />
+
       {/* Minimal Top Studio Strip (Desktop only — theme-synced flat matte) */}
       <header
         className="hidden h-14 shrink-0 items-center justify-between border-b px-4 transition-colors duration-200 md:flex md:px-7"

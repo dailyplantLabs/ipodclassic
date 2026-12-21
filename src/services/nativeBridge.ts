@@ -50,6 +50,7 @@ interface AndroidBridge {
   getInstalledMusicApps?: () => string;
   skipToQueueItem?: (queueId: number) => void;
   openExternalUrl?: (url: string) => void;
+  openDeviceGallery?: (kind: string) => void;
 }
 
 declare global {
@@ -300,6 +301,19 @@ export const nativeBridge = {
       }
     }
     window.open(trimmed, '_blank', 'noopener,noreferrer');
+  },
+
+  openDeviceGallery(kind: 'photo' | 'video'): boolean {
+    if (getPlatform() !== 'android') return false;
+    try {
+      if (window.IPodAndroidBridge?.openDeviceGallery) {
+        window.IPodAndroidBridge.openDeviceGallery(kind);
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
   },
 
   subscribe(listener: Listener): () => void {
