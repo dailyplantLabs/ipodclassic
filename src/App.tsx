@@ -36,6 +36,7 @@ import {
 import { IPodHardware } from './components/ipod/IPodHardware';
 import { AnalogClockFace, MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
 import { ListMenuView, type ListMenuRow } from './components/ipod/ListMenuView';
+import { MediaSplitMenuView } from './components/ipod/MediaSplitMenuView';
 import { PhotoGridView } from './components/ipod/PhotoGridView';
 import { VideoPlayerView } from './components/ipod/VideoPlayerView';
 import {
@@ -2036,14 +2037,30 @@ export function App() {
       );
     }
 
+    if (currentScreen.type === 'photos' || currentScreen.type === 'videos') {
+      const isVideo = currentScreen.type === 'videos';
+      return (
+        <div key={key} className={`h-full w-full ${enterClass}`}>
+          <MediaSplitMenuView
+            kind={isVideo ? 'video' : 'photo'}
+            rows={activeListRows}
+            selectedIndex={currentScreen.selectedIndex}
+            emptyText={isVideo ? strings.noVideos : strings.noPhotos}
+            onRowClick={(idx) => {
+              resetBacklightTimer();
+              triggerHaptic(settings.hapticLevel, 'tap');
+              updateCurrentIndex(idx);
+              executeSelectAt(idx);
+            }}
+          />
+        </div>
+      );
+    }
+
     const emptyText =
       currentScreen.type === 'external-queue'
         ? strings.queueUnsupportedHint
-        : currentScreen.type === 'videos'
-          ? strings.noVideos
-          : currentScreen.type === 'photos'
-            ? strings.noPhotos
-            : strings.emptyList;
+        : strings.emptyList;
 
     return (
       <div key={key} className={`h-full w-full ${enterClass}`}>

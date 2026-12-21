@@ -136,6 +136,15 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                       className={isSelected ? 'text-white' : 'text-[#1d6fe0]'}
                     />
                   )}
+                  {row.subValue && (
+                    <span
+                      className={`max-w-[68px] truncate text-[9.5px] font-semibold tabular-nums ${
+                        isSelected ? 'text-sky-100' : 'text-[#666d78]'
+                      }`}
+                    >
+                      {row.subValue}
+                    </span>
+                  )}
                   {row.badgeText && (
                     <span
                       className="rounded-[2px] px-1 py-[0.5px] text-[8px] font-extrabold text-white"
