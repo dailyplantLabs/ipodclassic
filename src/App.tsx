@@ -37,7 +37,6 @@ import {
   NowPlayingView,
   type NowPlayingOverlayMode,
 } from './components/ipod/NowPlayingView';
-import { usePwaInstall } from './hooks/usePwaInstall';
 import { getThemeTokens } from './theme/themeTokens';
 
 const STORAGE_SETTINGS = 'ipod_classic_settings_v1';
@@ -187,7 +186,6 @@ export function App() {
   const [lcdToast, setLcdToast] = useState<string | null>(null);
   const [seekIndicator, setSeekIndicator] = useState<'ff' | 'rw' | null>(null);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
-  const [showInstallModal, setShowInstallModal] = useState(false);
 
   // External music app controller states
   const [externalMedia, setExternalMedia] = useState<ExternalMediaState | null>(null);
@@ -246,7 +244,6 @@ export function App() {
   const seekIndTimerRef = useRef<number | null>(null);
   const npAutoReturnTimerRef = useRef<number | null>(null);
 
-  const { canPromptInstall, isInstalled, isIos, triggerInstall } = usePwaInstall();
   const battery = useBatteryStatus();
   const strings = t(settings.language);
   const tk = getThemeTokens(settings.theme);
@@ -959,16 +956,6 @@ export function App() {
           ? [{ id: 'switchWebsite', label: strings.switchWebsite, hasArrow: true }]
           : []),
         {
-          id: 'installPwa',
-          label: strings.installApp,
-          subValue: isInstalled
-            ? strings.installed
-            : canPromptInstall
-              ? 'Ready'
-              : strings.installGuide,
-          hasArrow: !isInstalled,
-        },
-        {
           id: 'theme',
           label: strings.finish,
           subValue: THEME_LABELS[settings.theme][settings.language],
@@ -1009,7 +996,7 @@ export function App() {
           ? '브라우저 제한'
           : 'Limited';
       const shellLabel =
-        plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web / PWA';
+        plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web';
       return [
         { id: 'model', label: strings.aboutModel, subValue: 'iPod Classic' },
         { id: 'shell', label: strings.aboutShell, subValue: shellLabel },
@@ -1038,7 +1025,6 @@ export function App() {
     battery.charging,
     battery.level,
     battery.supported,
-    canPromptInstall,
     currentScreen.param,
     currentScreen.type,
     displayPlayback.currentTrack,
@@ -1054,7 +1040,6 @@ export function App() {
     externalQueue.items,
     externalQueue.title,
     installedApps,
-    isInstalled,
     orderedExternalApps,
     queueArtists,
     savedPlaylists,
@@ -1520,13 +1505,6 @@ export function App() {
           nativeBridge.openNotificationListenerSettings();
         } else if (row.id === 'switchWebsite') {
           nativeBridge.openSiteSwitcher();
-        } else if (row.id === 'installPwa') {
-          if (isInstalled) return;
-          if (canPromptInstall) {
-            triggerInstall().catch(() => setShowInstallModal(true));
-          } else {
-            setShowInstallModal(true);
-          }
         } else if (row.id === 'theme') {
           const next = THEME_ORDER[(THEME_ORDER.indexOf(settings.theme) + 1) % THEME_ORDER.length];
           updateSettings({ theme: next });
@@ -1560,12 +1538,10 @@ export function App() {
       activeListRows,
       albumPhotos,
       albumVideos,
-      canPromptInstall,
       currentScreen.type,
       externalMedia,
       externalQueue.items,
       externalQueue.title,
-      isInstalled,
       launchExternalApp,
       mainItems,
       npMode,
@@ -1575,7 +1551,6 @@ export function App() {
       settings,
       showLcdToast,
       strings,
-      triggerInstall,
       updateSettings,
     ],
   );
@@ -1629,12 +1604,11 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
-        (showShortcutsModal || showInstallModal || showAddPlaylistModal || showSearchModal) &&
+        (showShortcutsModal || showAddPlaylistModal || showSearchModal) &&
         e.key === 'Escape'
       ) {
         e.preventDefault();
         setShowShortcutsModal(false);
-        setShowInstallModal(false);
         setShowAddPlaylistModal(false);
         setShowSearchModal(false);
         return;
@@ -1692,7 +1666,6 @@ export function App() {
     npMode,
     popScreen,
     showAddPlaylistModal,
-    showInstallModal,
     showSearchModal,
     showShortcutsModal,
   ]);
@@ -2223,88 +2196,6 @@ export function App() {
                   {strings.saveBtn}
                 </button>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Install Guide Modal */}
-      {showInstallModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
-          onClick={() => setShowInstallModal(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl border p-5 shadow-2xl"
-            style={{ backgroundColor: tk.hubBg, borderColor: tk.border, color: tk.text }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-bold" style={{ color: tk.text }}>
-                {strings.installApp}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowInstallModal(false)}
-                className="cursor-pointer rounded-md p-1 transition-opacity hover:opacity-75"
-                style={{ color: tk.textMuted }}
-                aria-label="Close install guide"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="space-y-3 text-xs leading-relaxed" style={{ color: tk.textMuted }}>
-              {isIos ? (
-                <>
-                  <p className="font-semibold" style={{ color: tk.text }}>
-                    iPhone / iPad (Safari)
-                  </p>
-                  {settings.language === 'ko' ? (
-                    <ol className="list-decimal space-y-1.5 pl-4">
-                      <li>Safari 하단의 <strong>공유(□↑)</strong> 버튼을 누릅니다.</li>
-                      <li>메뉴를 내려 <strong>홈 화면에 추가</strong>를 선택합니다.</li>
-                      <li>오른쪽 상단 <strong>추가</strong>를 누르면 주소창 없는 실제 iPod Classic 앱으로 실행됩니다.</li>
-                    </ol>
-                  ) : (
-                    <ol className="list-decimal space-y-1.5 pl-4">
-                      <li>Tap the <strong>Share (□↑)</strong> button at the bottom of Safari.</li>
-                      <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
-                      <li>Tap <strong>Add</strong> to launch full-screen like a native iPod Classic.</li>
-                    </ol>
-                  )}
-                </>
-              ) : (
-                <>
-                  <p className="font-semibold" style={{ color: tk.text }}>
-                    {settings.language === 'ko'
-                      ? 'Android / Desktop 설치 방법'
-                      : 'Install on Android / Desktop'}
-                  </p>
-                  {settings.language === 'ko' ? (
-                    <ol className="list-decimal space-y-1.5 pl-4">
-                      <li>
-                        <strong>Android</strong>: <code>iPodClassic.apk</code> 설치 후{' '}
-                        <strong>설정 → 외부 음악 앱 연동</strong>에서 알림 접근 권한 허용
-                      </li>
-                      <li>
-                        <strong>PC (Chrome / Edge)</strong>: 주소창 우측{' '}
-                        <strong>설치 아이콘(⊕)</strong> 클릭
-                      </li>
-                    </ol>
-                  ) : (
-                    <ol className="list-decimal space-y-1.5 pl-4">
-                      <li>
-                        <strong>Android</strong>: Install <code>iPodClassic.apk</code> and allow
-                        Notification Access in <strong>Settings → External Music Apps</strong>
-                      </li>
-                      <li>
-                        <strong>Desktop (Chrome / Edge)</strong>: Click the{' '}
-                        <strong>Install icon (⊕)</strong> in the address bar
-                      </li>
-                    </ol>
-                  )}
-                </>
-              )}
             </div>
           </div>
         </div>

@@ -9,12 +9,34 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Unregister any legacy Service Workers and clear old caches from previous PWA builds
+if (typeof window !== 'undefined') {
   window.addEventListener('load', () => {
     try {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => {
+            regs.forEach((reg) => {
+              reg.unregister().catch(() => {});
+            });
+          })
+          .catch(() => {});
+      }
+      if ('caches' in window) {
+        caches
+          .keys()
+          .then((keys) => {
+            keys
+              .filter((k) => k.startsWith('ipod-classic-shell-'))
+              .forEach((k) => {
+                caches.delete(k).catch(() => {});
+              });
+          })
+          .catch(() => {});
+      }
     } catch {
-      // ignore unsupported SW environments
+      // ignore unsupported environments
     }
   });
 }
