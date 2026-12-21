@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Keyboard, MusicNotes, X } from '@phosphor-icons/react';
 import type {
   BacklightTimer,
@@ -131,8 +131,8 @@ function resolveScreenTitle(
     case 'main':
       return ownerLabel
         ? lang === 'ko'
-          ? `${ownerLabel}의 iPod`
-          : `${ownerLabel}'s iPod`
+          ? `${ownerLabel}의 플레이어`
+          : `${ownerLabel}'s Player`
         : strings.ipod;
     case 'music':
       return strings.music;
@@ -258,9 +258,17 @@ export function App() {
 
   // Navigation stack
   const [stack, setStack] = useState<MenuScreen[]>([
-    { id: 'main', type: 'main', title: 'iPod', selectedIndex: 0 },
+    { id: 'main', type: 'main', title: 'Classic', selectedIndex: 0 },
   ]);
   const [navDir, setNavDir] = useState<'push' | 'pop'>('push');
+  const [hasNavigated, setHasNavigated] = useState(false);
+  const [exitingLayer, setExitingLayer] = useState<{
+    node: ReactNode;
+    dir: 'push' | 'pop';
+    key: string;
+  } | null>(null);
+  const lastLcdNodeRef = useRef<ReactNode>(null);
+  const exitTimerRef = useRef<number | null>(null);
 
   // Now Playing overlay state
   const [npMode, setNpMode] = useState<NowPlayingOverlayMode>('progress');
@@ -730,27 +738,54 @@ export function App() {
     setIsSleeping((prev) => !prev);
   }, []);
 
-  // Navigation helpers
-  const pushScreen = useCallback((screen: MenuScreen) => {
-    setNavDir('push');
-    setStack((prev) => [...prev, screen]);
+  // Navigation helpers with authentic dual-pane slide transitions
+  const triggerExitSnapshot = useCallback((dir: 'push' | 'pop') => {
+    setHasNavigated(true);
+    setNavDir(dir);
+    if (lastLcdNodeRef.current) {
+      setExitingLayer({
+        node: lastLcdNodeRef.current,
+        dir,
+        key: `exit-${Date.now()}-${Math.random()}`,
+      });
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+      exitTimerRef.current = window.setTimeout(() => {
+        setExitingLayer(null);
+      }, 280);
+    }
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) window.clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  const pushScreen = useCallback(
+    (screen: MenuScreen) => {
+      triggerExitSnapshot('push');
+      setStack((prev) => [...prev, screen]);
+    },
+    [triggerExitSnapshot],
+  );
+
   const popScreen = useCallback(() => {
+    if (stack.length <= 1) return;
     if (currentScreen.type === 'video-viewer' && videoElRef.current) {
       videoElRef.current.pause();
     }
     if (currentScreen.type === 'photo-viewer') {
       setPhotoSlideshow(false);
     }
-    setNavDir('pop');
+    triggerExitSnapshot('pop');
     setStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
-  }, [currentScreen.type]);
+  }, [currentScreen.type, stack.length, triggerExitSnapshot]);
 
   const popToMain = useCallback(() => {
-    setNavDir('pop');
+    if (stack.length <= 1) return;
+    triggerExitSnapshot('pop');
     setStack((prev) => [prev[0]]);
-  }, []);
+  }, [stack.length, triggerExitSnapshot]);
 
   const updateCurrentIndex = useCallback((idx: number) => {
     setStack((prev) => {
@@ -1125,7 +1160,7 @@ export function App() {
       const shellLabel =
         plat === 'ios' ? 'iOS Native' : plat === 'android' ? 'Android Native' : 'Web';
       return [
-        { id: 'model', label: strings.aboutModel, subValue: 'iPod Classic' },
+        { id: 'model', label: strings.aboutModel, subValue: 'Classic Player' },
         { id: 'shell', label: strings.aboutShell, subValue: shellLabel },
         ...(plat === 'android'
           ? [
@@ -1814,43 +1849,35 @@ export function App() {
     showShortcutsModal,
   ]);
 
-  // Render active LCD screen
-  const renderLcdContent = () => {
-    const enterClass = navDir === 'push' ? 'ipod-enter-push' : 'ipod-enter-pop';
-    const key = currentScreen.id;
-
+  // Render active LCD screen body (without outer transition wrapper)
+  const renderLcdBody = (): ReactNode => {
     if (currentScreen.type === 'main') {
       return (
-        <div key={key} className={`h-full w-full ${enterClass}`}>
-          <MainMenuView
-            items={mainItems}
-            selectedIndex={currentScreen.selectedIndex}
-            currentTrack={displayPlayback.currentTrack}
-            theme={settings.theme}
-            externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
-            photoUrls={allPhotos.map((p) => p.thumbUrl || p.url)}
-            videoCount={allVideos.length}
-            lang={settings.language}
-            onItemClick={(idx) => {
-              resetBacklightTimer();
-              triggerHaptic(settings.hapticLevel, 'tap');
-              updateCurrentIndex(idx);
-              executeSelectAt(idx);
-            }}
-          />
-        </div>
+        <MainMenuView
+          items={mainItems}
+          selectedIndex={currentScreen.selectedIndex}
+          currentTrack={displayPlayback.currentTrack}
+          theme={settings.theme}
+          externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
+          photoUrls={allPhotos.map((p) => p.thumbUrl || p.url)}
+          videoCount={allVideos.length}
+          lang={settings.language}
+          onItemClick={(idx) => {
+            resetBacklightTimer();
+            triggerHaptic(settings.hapticLevel, 'tap');
+            updateCurrentIndex(idx);
+            executeSelectAt(idx);
+          }}
+        />
       );
     }
 
     if (currentScreen.type === 'coverflow') {
       const tr = displayPlayback.currentTrack;
       return (
-        <div
-          key={key}
-          className={`flex h-full w-full flex-col items-center justify-center bg-black px-4 text-center text-white ${enterClass}`}
-        >
+        <div className="flex h-full w-full flex-col items-center justify-center bg-black px-4 text-center text-white">
           {tr ? (
-            <>
+            <div key={tr.id} className="ipod-photo-fade flex w-full flex-col items-center">
               <div className="mb-5 [perspective:420px]">
                 <div className="coverflow-reflect h-[112px] w-[112px] overflow-hidden border border-white/25 bg-zinc-900 shadow-2xl">
                   {tr.artwork ? (
@@ -1871,7 +1898,7 @@ export function App() {
               {tr.album && (
                 <p className="w-full truncate text-[9.5px] text-zinc-400">{tr.album}</p>
               )}
-            </>
+            </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
               <MusicNotes size={36} weight="duotone" className="text-zinc-500" />
@@ -1891,10 +1918,7 @@ export function App() {
         { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short' },
       );
       return (
-        <div
-          key={key}
-          className={`flex h-full w-full items-center justify-center gap-4 bg-gradient-to-b from-[#f4f6f9] to-[#d6dce6] px-4 text-[#111111] ${enterClass}`}
-        >
+        <div className="flex h-full w-full items-center justify-center gap-4 bg-gradient-to-b from-[#f4f6f9] to-[#d6dce6] px-4 text-[#111111]">
           <AnalogClockFace date={clockNow} size={118} />
           <div className="min-w-0 text-left">
             <p className="text-[28px] font-extrabold leading-none tracking-tight tabular-nums text-[#111111]">
@@ -1909,10 +1933,7 @@ export function App() {
 
     if (currentScreen.type === 'stopwatch') {
       return (
-        <div
-          key={key}
-          className={`flex h-full w-full flex-col justify-between bg-white px-4 py-3 text-zinc-900 ${enterClass}`}
-        >
+        <div className="flex h-full w-full flex-col justify-between bg-white px-4 py-3 text-zinc-900">
           <div className="text-center">
             <p className="text-[32px] font-extrabold leading-tight tracking-tight tabular-nums text-zinc-950">
               {formatStopwatch(swElapsedMs)}
@@ -1942,58 +1963,52 @@ export function App() {
 
     if (currentScreen.type === 'now-playing') {
       return (
-        <div key={key} className={`h-full w-full ${enterClass}`}>
-          <NowPlayingView
-            playback={displayPlayback}
-            mode={npMode}
-            showVolumeBar={showVolumeBar}
-            volume={settings.volume}
-            eqPreset={settings.eqPreset}
-            lang={settings.language}
-            strings={strings}
-            rating={0}
-            seekIndicator={seekIndicator}
-            customBadgeColor={activeBadgeColor}
-            externalMode
-            waitingTitle={strings.waitingExternalTitle}
-            waitingSubtitle={strings.waitingExternalSub}
-            onSeek={handleTransportSeek}
-          />
-        </div>
+        <NowPlayingView
+          playback={displayPlayback}
+          mode={npMode}
+          showVolumeBar={showVolumeBar}
+          volume={settings.volume}
+          eqPreset={settings.eqPreset}
+          lang={settings.language}
+          strings={strings}
+          rating={0}
+          seekIndicator={seekIndicator}
+          customBadgeColor={activeBadgeColor}
+          externalMode
+          waitingTitle={strings.waitingExternalTitle}
+          waitingSubtitle={strings.waitingExternalSub}
+          onSeek={handleTransportSeek}
+        />
       );
     }
 
     if (currentScreen.type === 'photo-grid') {
       return (
-        <div key={key} className={`h-full w-full ${enterClass}`}>
-          <PhotoGridView
-            photos={activeGridPhotos}
-            selectedIndex={currentScreen.selectedIndex}
-            emptyText={strings.noPhotos}
-            onSelectPhoto={(idx) => {
-              resetBacklightTimer();
-              triggerHaptic(settings.hapticLevel, 'tap');
-              updateCurrentIndex(idx);
-              executeSelectAt(idx);
-            }}
-          />
-        </div>
+        <PhotoGridView
+          photos={activeGridPhotos}
+          selectedIndex={currentScreen.selectedIndex}
+          emptyText={strings.noPhotos}
+          onSelectPhoto={(idx) => {
+            resetBacklightTimer();
+            triggerHaptic(settings.hapticLevel, 'tap');
+            updateCurrentIndex(idx);
+            executeSelectAt(idx);
+          }}
+        />
       );
     }
 
     if (currentScreen.type === 'photo-viewer') {
       const photo = activeGridPhotos[activePhotoIndex % Math.max(1, activeGridPhotos.length)];
       return (
-        <div
-          key={key}
-          className={`relative flex h-full w-full items-center justify-center bg-black ${enterClass}`}
-        >
+        <div className="relative flex h-full w-full items-center justify-center bg-black">
           {photo ? (
             <>
               <img
+                key={photo.id}
                 src={photo.url}
                 alt={photo.name}
-                className="h-full w-full object-contain"
+                className="ipod-photo-fade h-full w-full object-contain"
               />
               <div
                 className={`pointer-events-none absolute right-2 bottom-2 left-2 flex items-center justify-between rounded-[2px] bg-black/65 px-2 py-0.5 text-[9.5px] font-semibold text-white transition-opacity duration-300 ${
@@ -2017,43 +2032,39 @@ export function App() {
     if (currentScreen.type === 'video-viewer') {
       const video = allVideos[activeVideoIndex % Math.max(1, allVideos.length)] || null;
       return (
-        <div key={key} className={`h-full w-full ${enterClass}`}>
-          <VideoPlayerView
-            video={video}
-            index={activeVideoIndex}
-            total={allVideos.length}
-            videoRef={videoElRef}
-            hudMode={videoHudMode}
-            hudVisible={videoHudVisible}
-            volume={settings.volume}
-            emptyText={strings.noVideos}
-            onEnded={() => {
-              if (allVideos.length > 1) {
-                setActiveVideoIndex((prev) => (prev + 1) % allVideos.length);
-              }
-            }}
-          />
-        </div>
+        <VideoPlayerView
+          video={video}
+          index={activeVideoIndex}
+          total={allVideos.length}
+          videoRef={videoElRef}
+          hudMode={videoHudMode}
+          hudVisible={videoHudVisible}
+          volume={settings.volume}
+          emptyText={strings.noVideos}
+          onEnded={() => {
+            if (allVideos.length > 1) {
+              setActiveVideoIndex((prev) => (prev + 1) % allVideos.length);
+            }
+          }}
+        />
       );
     }
 
     if (currentScreen.type === 'photos' || currentScreen.type === 'videos') {
       const isVideo = currentScreen.type === 'videos';
       return (
-        <div key={key} className={`h-full w-full ${enterClass}`}>
-          <MediaSplitMenuView
-            kind={isVideo ? 'video' : 'photo'}
-            rows={activeListRows}
-            selectedIndex={currentScreen.selectedIndex}
-            emptyText={isVideo ? strings.noVideos : strings.noPhotos}
-            onRowClick={(idx) => {
-              resetBacklightTimer();
-              triggerHaptic(settings.hapticLevel, 'tap');
-              updateCurrentIndex(idx);
-              executeSelectAt(idx);
-            }}
-          />
-        </div>
+        <MediaSplitMenuView
+          kind={isVideo ? 'video' : 'photo'}
+          rows={activeListRows}
+          selectedIndex={currentScreen.selectedIndex}
+          emptyText={isVideo ? strings.noVideos : strings.noPhotos}
+          onRowClick={(idx) => {
+            resetBacklightTimer();
+            triggerHaptic(settings.hapticLevel, 'tap');
+            updateCurrentIndex(idx);
+            executeSelectAt(idx);
+          }}
+        />
       );
     }
 
@@ -2063,18 +2074,48 @@ export function App() {
         : strings.emptyList;
 
     return (
-      <div key={key} className={`h-full w-full ${enterClass}`}>
-        <ListMenuView
-          rows={activeListRows}
-          selectedIndex={currentScreen.selectedIndex}
-          emptyText={emptyText}
-          onRowClick={(idx) => {
-            resetBacklightTimer();
-            triggerHaptic(settings.hapticLevel, 'tap');
-            updateCurrentIndex(idx);
-            executeSelectAt(idx);
-          }}
-        />
+      <ListMenuView
+        rows={activeListRows}
+        selectedIndex={currentScreen.selectedIndex}
+        emptyText={emptyText}
+        onRowClick={(idx) => {
+          resetBacklightTimer();
+          triggerHaptic(settings.hapticLevel, 'tap');
+          updateCurrentIndex(idx);
+          executeSelectAt(idx);
+        }}
+      />
+    );
+  };
+
+  const renderLcdContent = () => {
+    const body = renderLcdBody();
+    lastLcdNodeRef.current = body;
+    const enterClass = hasNavigated
+      ? navDir === 'push'
+        ? 'ipod-enter-push z-20'
+        : 'ipod-enter-pop z-10'
+      : 'z-10';
+    const exitClass =
+      exitingLayer?.dir === 'push' ? 'ipod-exit-push z-10' : 'ipod-exit-pop z-20';
+
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-white">
+        {exitingLayer && (
+          <div
+            key={exitingLayer.key}
+            className={`pointer-events-none absolute inset-0 h-full w-full bg-white ${exitClass}`}
+            aria-hidden="true"
+          >
+            {exitingLayer.node}
+          </div>
+        )}
+        <div
+          key={currentScreen.id}
+          className={`absolute inset-0 h-full w-full bg-white ${enterClass}`}
+        >
+          {body}
+        </div>
       </div>
     );
   };
@@ -2118,7 +2159,7 @@ export function App() {
             className="hidden rounded-full px-3 py-1 text-[11px] font-medium sm:inline"
             style={{ backgroundColor: tk.pillBg, color: tk.textMuted }}
           >
-            iPod Classic
+            Classic Player
           </span>
         </div>
 

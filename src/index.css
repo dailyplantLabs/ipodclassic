@@ -109,31 +109,115 @@
   animation: ipod-marquee 9s linear infinite alternate;
 }
 
-/* Horizontal screen transition */
+/* Authentic dual-pane hardware screen transitions (6th/7th Gen feel) */
 @keyframes ipod-slide-in-right {
   from {
-    transform: translateX(100%);
+    transform: translate3d(100%, 0, 0);
   }
   to {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ipod-slide-out-left {
+  from {
+    transform: translate3d(0, 0, 0);
+    filter: brightness(1);
+  }
+  to {
+    transform: translate3d(-34%, 0, 0);
+    filter: brightness(0.84);
   }
 }
 
 @keyframes ipod-slide-in-left {
   from {
-    transform: translateX(-100%);
+    transform: translate3d(-34%, 0, 0);
+    filter: brightness(0.84);
   }
   to {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes ipod-slide-out-right {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
   }
 }
 
 .ipod-enter-push {
-  animation: ipod-slide-in-right 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: ipod-slide-in-right 260ms cubic-bezier(0.22, 0.88, 0.32, 1) forwards;
+  will-change: transform;
+  box-shadow: -8px 0 18px rgba(0, 0, 0, 0.24);
+}
+
+.ipod-exit-push {
+  animation: ipod-slide-out-left 260ms cubic-bezier(0.22, 0.88, 0.32, 1) forwards;
+  will-change: transform, filter;
 }
 
 .ipod-enter-pop {
-  animation: ipod-slide-in-left 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: ipod-slide-in-left 260ms cubic-bezier(0.22, 0.88, 0.32, 1) forwards;
+  will-change: transform, filter;
+}
+
+.ipod-exit-pop {
+  animation: ipod-slide-out-right 260ms cubic-bezier(0.22, 0.88, 0.32, 1) forwards;
+  will-change: transform;
+  box-shadow: -8px 0 18px rgba(0, 0, 0, 0.24);
+}
+
+/* Smooth right-pane preview crossfade & subtle settle */
+@keyframes ipod-preview-in {
+  from {
+    opacity: 0.45;
+    transform: translate3d(4px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ipod-preview-fade {
+  animation: ipod-preview-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+@keyframes ipod-photo-in {
+  from {
+    opacity: 0.35;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ipod-photo-fade {
+  animation: ipod-photo-in 180ms ease-out;
+  will-change: opacity, transform;
+}
+
+@keyframes ipod-toast-pop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ipod-toast-in {
+  animation: ipod-toast-pop 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Skeletal loading shimmer for Service Hub */

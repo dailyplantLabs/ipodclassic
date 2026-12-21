@@ -23,6 +23,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  const lastScrollAtRef = useRef(0);
   const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
   const [broken, setBroken] = useState<Record<string, boolean>>({});
 
@@ -47,13 +48,22 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
     const container = scrollRef.current;
     const el = activeRef.current;
     if (container && el) {
+      const nowMs = performance.now();
+      const smooth = nowMs - lastScrollAtRef.current >= 90;
+      lastScrollAtRef.current = nowMs;
       const margin = 6;
       const elTop = el.offsetTop;
       const elBottom = elTop + el.offsetHeight;
       if (elTop - margin < container.scrollTop) {
-        container.scrollTop = Math.max(0, elTop - margin);
+        container.scrollTo({
+          top: Math.max(0, elTop - margin),
+          behavior: smooth ? 'smooth' : 'auto',
+        });
       } else if (elBottom + margin > container.scrollTop + container.clientHeight) {
-        container.scrollTop = elBottom - container.clientHeight + margin;
+        container.scrollTo({
+          top: elBottom - container.clientHeight + margin,
+          behavior: smooth ? 'smooth' : 'auto',
+        });
       }
     }
     syncScrollbar();
@@ -89,7 +99,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
                   onClick={() => onSelectPhoto(idx)}
                   aria-selected={isSelected}
                   aria-label={photo.name}
-                  className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-zinc-200 transition-none ${
+                  className={`relative aspect-square w-full cursor-pointer overflow-hidden bg-zinc-200 transition-[transform,opacity,box-shadow] duration-150 ease-out ${
                     isSelected
                       ? 'z-20 scale-[1.07] rounded-[2px] opacity-100 shadow-[0_0_0_2px_#ffffff,0_0_0_4.5px_#1d70e0,0_4px_10px_rgba(0,0,0,0.55)]'
                       : 'opacity-80'
@@ -127,7 +137,7 @@ export const PhotoGridView: React.FC<PhotoGridViewProps> = ({
             aria-hidden="true"
           >
             <div
-              className="absolute right-0 left-0 rounded-full"
+              className="absolute right-0 left-0 rounded-full transition-[top,height] duration-150 ease-out"
               style={{
                 height: `${scrollState.thumbPct}%`,
                 top: `${scrollState.topPct}%`,

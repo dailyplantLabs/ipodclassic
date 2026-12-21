@@ -23,10 +23,10 @@ export const BACKLIGHT_LABELS: Record<BacklightTimer, { ko: string; en: string }
 };
 
 export const THEME_LABELS: Record<IPodTheme, { ko: string; en: string }> = {
-  silver: { ko: '실버 클래식', en: 'Silver' },
+  silver: { ko: '실버 메탈', en: 'Silver Metal' },
   black: { ko: '스페이스 블랙', en: 'Space Black' },
-  u2: { ko: 'U2 에디션', en: 'U2 Special' },
-  white: { ko: '화이트 5세대', en: 'Classic White' },
+  u2: { ko: '크림슨 블랙', en: 'Crimson Black' },
+  white: { ko: '클래식 화이트', en: 'Classic White' },
 };
 
 export const EQ_LABELS: Record<EQPreset, { ko: string; en: string }> = {
@@ -45,9 +45,9 @@ export const REPEAT_LABELS: Record<RepeatMode, { ko: string; en: string }> = {
 
 const dict = {
   ko: {
-    ipod: 'iPod',
+    ipod: 'Classic',
     music: '음악',
-    coverFlow: 'Cover Flow',
+    coverFlow: '앨범 자켓',
     services: '스트리밍 서비스',
     search: '검색',
     settings: '설정',
@@ -67,7 +67,7 @@ const dict = {
     shuffle: '임의 재생',
     repeat: '반복',
     language: '언어',
-    appleBridge: 'Apple 전곡 브릿지',
+    appleBridge: '전곡 브릿지',
     spotifyBridge: 'Spotify YT 브릿지',
     resetLibrary: '라이브러리 초기화',
     libraryResetDone: '라이브러리가 초기화되었습니다',
@@ -88,7 +88,7 @@ const dict = {
     searching: '검색 중...',
     noResults: '검색 결과가 없습니다.',
     playNow: '바로 재생',
-    addToIpod: 'iPod에 추가',
+    addToIpod: '보관함에 추가',
     added: '추가됨',
     importTitle: 'URL 바로 가져오기',
     importDesc:
@@ -108,8 +108,8 @@ const dict = {
     hubQuickButton: '허브 빠른 버튼',
     backlight: '백라이트',
     brightness: '밝기',
-    onTheGo: 'On-The-Go',
-    addedOnTheGo: 'On-The-Go에 추가됨',
+    onTheGo: '빠른 목록',
+    addedOnTheGo: '빠른 목록에 추가됨',
     sleepHint: '길게 눌러 잠자기 / 깨우기',
     trackInfo: '트랙 정보',
     source: '서비스',
@@ -126,7 +126,7 @@ const dict = {
     connected: '연결됨',
     ready: '바로 사용 가능',
     offline: '백엔드 오프라인',
-    openCoverFlowJackets: 'Cover Flow로 자켓 보기',
+    openCoverFlowJackets: '앨범 자켓으로 보기',
     aboutModel: '모델',
     aboutShell: '실행 환경',
     aboutBattery: '배터리',
@@ -188,9 +188,9 @@ const dict = {
     pickVideoFolder: '+ 앨범 / 동영상 불러오기',
   },
   en: {
-    ipod: 'iPod',
+    ipod: 'Classic',
     music: 'Music',
-    coverFlow: 'Cover Flow',
+    coverFlow: 'Album Flow',
     services: 'Streaming Services',
     search: 'Search',
     settings: 'Settings',
@@ -210,7 +210,7 @@ const dict = {
     shuffle: 'Shuffle',
     repeat: 'Repeat',
     language: 'Language',
-    appleBridge: 'Apple Full Bridge',
+    appleBridge: 'Full Track Bridge',
     spotifyBridge: 'Spotify YT Bridge',
     resetLibrary: 'Reset Library',
     libraryResetDone: 'Library has been reset',
@@ -231,7 +231,7 @@ const dict = {
     searching: 'Searching...',
     noResults: 'No results found.',
     playNow: 'Play Now',
-    addToIpod: 'Add to iPod',
+    addToIpod: 'Add to Library',
     added: 'Added',
     importTitle: 'Import by URL',
     importDesc:
@@ -251,8 +251,8 @@ const dict = {
     hubQuickButton: 'Hub Quick Button',
     backlight: 'Backlight',
     brightness: 'Brightness',
-    onTheGo: 'On-The-Go',
-    addedOnTheGo: 'Added to On-The-Go',
+    onTheGo: 'Quick Queue',
+    addedOnTheGo: 'Added to Quick Queue',
     sleepHint: 'Hold to Sleep / Wake',
     trackInfo: 'Track Info',
     source: 'Source',
@@ -269,7 +269,7 @@ const dict = {
     connected: 'Connected',
     ready: 'Ready',
     offline: 'Backend Offline',
-    openCoverFlowJackets: 'Browse Jackets in Cover Flow',
+    openCoverFlowJackets: 'Browse Album Jackets',
     aboutModel: 'Model',
     aboutShell: 'Shell',
     aboutBattery: 'Battery',

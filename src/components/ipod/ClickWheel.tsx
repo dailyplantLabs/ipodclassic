@@ -289,7 +289,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           border: `1px solid ${style.border}`,
         }}
         role="group"
-        aria-label="iPod Click Wheel"
+        aria-label="Click Wheel"
       >
         {/* Top: MENU */}
         <button

@@ -148,6 +148,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 }) => {
   const menuListRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  const lastScrollAtRef = useRef(0);
   const [artFailed, setArtFailed] = useState(false);
   const [photoSlideIdx, setPhotoSlideIdx] = useState(0);
   const [now, setNow] = useState(() => new Date());
@@ -180,12 +181,18 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
     const container = menuListRef.current;
     const el = activeRef.current;
     if (!container || !el) return;
+    const nowMs = performance.now();
+    const smooth = nowMs - lastScrollAtRef.current >= 90;
+    lastScrollAtRef.current = nowMs;
     const elTop = el.offsetTop;
     const elBottom = elTop + el.offsetHeight;
     if (elTop < container.scrollTop) {
-      container.scrollTop = elTop;
+      container.scrollTo({ top: elTop, behavior: smooth ? 'smooth' : 'auto' });
     } else if (elBottom > container.scrollTop + container.clientHeight) {
-      container.scrollTop = elBottom - container.clientHeight;
+      container.scrollTo({
+        top: elBottom - container.clientHeight,
+        behavior: smooth ? 'smooth' : 'auto',
+      });
     }
   }, [selectedIndex, items.length]);
 
@@ -359,8 +366,12 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
         })}
       </div>
 
-      {/* Right 50%: Classic split-screen preview with subtle inset divider shadow */}
-      <div className="ipod-right-pane-shadow h-full w-1/2 overflow-hidden">{renderPreview()}</div>
+      {/* Right 50%: Classic split-screen preview with smooth crossfade */}
+      <div className="ipod-right-pane-shadow h-full w-1/2 overflow-hidden">
+        <div key={activeItem?.id || 'none'} className="ipod-preview-fade h-full w-full">
+          {renderPreview()}
+        </div>
+      </div>
     </div>
   );
 };

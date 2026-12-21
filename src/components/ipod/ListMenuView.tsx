@@ -32,6 +32,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
+  const lastScrollAtRef = useRef(0);
   const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
   const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
 
@@ -53,12 +54,18 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
     const container = listRef.current;
     const el = activeRef.current;
     if (container && el) {
+      const nowMs = performance.now();
+      const smooth = nowMs - lastScrollAtRef.current >= 90;
+      lastScrollAtRef.current = nowMs;
       const elTop = el.offsetTop;
       const elBottom = elTop + el.offsetHeight;
       if (elTop < container.scrollTop) {
-        container.scrollTop = elTop;
+        container.scrollTo({ top: elTop, behavior: smooth ? 'smooth' : 'auto' });
       } else if (elBottom > container.scrollTop + container.clientHeight) {
-        container.scrollTop = elBottom - container.clientHeight;
+        container.scrollTo({
+          top: elBottom - container.clientHeight,
+          behavior: smooth ? 'smooth' : 'auto',
+        });
       }
     }
     syncScrollbar();
@@ -231,7 +238,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
           aria-hidden="true"
         >
           <div
-            className="absolute right-0 left-0 rounded-full"
+            className="absolute right-0 left-0 rounded-full transition-[top,height] duration-150 ease-out"
             style={{
               height: `${scrollState.thumbPct}%`,
               top: `${scrollState.topPct}%`,

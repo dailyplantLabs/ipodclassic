@@ -92,7 +92,7 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
             {/* Transient LCD confirmation toast (always anchored inside LCD bounds) */}
             {lcdToast && (
               <div className="pointer-events-none absolute inset-x-3 bottom-3 z-25 flex justify-center">
-                <div className="rounded-md border border-white/20 bg-black/85 px-3 py-1.5 text-center text-[10.5px] font-bold text-white shadow-lg">
+                <div className="ipod-toast-in rounded-md border border-white/20 bg-black/85 px-3 py-1.5 text-center text-[10.5px] font-bold text-white shadow-lg">
                   {lcdToast}
                 </div>
               </div>
