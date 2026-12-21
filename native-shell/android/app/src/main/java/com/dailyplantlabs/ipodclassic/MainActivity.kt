@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.BroadcastReceiver
 import android.content.ComponentName
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -38,7 +37,6 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
-import android.util.Size
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -50,7 +48,6 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -76,11 +73,9 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
@@ -172,6 +167,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingShortcutUrl: String = ""
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private val mediaIoExecutor = Executors.newSingleThreadExecutor()
+    private var localMediaServer: LocalMediaServer? = null
 
     private val mediaPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -347,6 +343,7 @@ class MainActivity : AppCompatActivity() {
         rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#d4d7dc"))
         }
+        localMediaServer = LocalMediaServer(applicationContext).also { it.start() }
         webView = createWebView(initialUrl)
         rootLayout.addView(
             webView,
@@ -423,7 +420,7 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             }
             // Persist first- and third-party cookies so YouTube Premium session cookies work inside IFrame embeds
             val cookieManager = CookieManager.getInstance()
@@ -491,18 +488,6 @@ class MainActivity : AppCompatActivity() {
                             pushDeviceMediaLibrary()
                         }
                     }
-                }
-
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?
-                ): WebResourceResponse? {
-                    val uri = request?.url ?: return null
-                    val path = uri.path ?: return null
-                    if (path.startsWith("/__ipod_media__/")) {
-                        return handleLocalMediaRequest(path, request.requestHeaders)
-                    }
-                    return null
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -720,6 +705,8 @@ class MainActivity : AppCompatActivity() {
         }
         contentResolver.unregisterContentObserver(volumeObserver)
         mediaIoExecutor.shutdownNow()
+        localMediaServer?.stop()
+        localMediaServer = null
         webView.keepAliveInBackground = false
         webView.removeJavascriptInterface("IPodAndroidBridge")
         webView.destroy()
@@ -1789,7 +1776,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requiredMediaPermissions(): Array<String> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(
                 Manifest.permission.READ_MEDIA_IMAGES,
                 Manifest.permission.READ_MEDIA_VIDEO
@@ -1800,8 +1793,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hasMediaPermissions(): Boolean {
-        return requiredMediaPermissions().all { perm ->
-            ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
+        } else {
+            requiredMediaPermissions().all { perm ->
+                ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+            }
         }
     }
 
@@ -1811,20 +1810,9 @@ class MainActivity : AppCompatActivity() {
         safeEvalJs("window.__IPOD_NATIVE_EVENT__?.({type:'mediaPermission',granted:$granted});")
     }
 
-    private fun currentOriginBase(): String {
-        return try {
-            val u = Uri.parse(currentMainUrl)
-            val scheme = u.scheme ?: "https"
-            val authority = u.authority ?: "dailyplantlabs.github.io"
-            "$scheme://$authority"
-        } catch (_: Exception) {
-            "https://dailyplantlabs.github.io"
-        }
-    }
-
     private fun pushDeviceMediaLibrary() {
         if (activityDestroyed || !isBridgeAllowed(currentMainUrl)) return
-        val base = currentOriginBase()
+        val base = localMediaServer?.baseUrl?.takeIf { it.isNotBlank() } ?: return
         mediaIoExecutor.execute {
             if (activityDestroyed) return@execute
             if (!hasMediaPermissions()) {
@@ -1856,8 +1844,8 @@ class MainActivity : AppCompatActivity() {
                         val name = cursor.getString(nameCol)?.substringBeforeLast(".") ?: "Photo $id"
                         val album = (if (bucketCol >= 0) cursor.getString(bucketCol) else null)
                             ?.takeIf { it.isNotBlank() } ?: "Camera"
-                        val thumbUrl = "$base/__ipod_media__/thumb/photo/$id"
-                        val fullUrl = "$base/__ipod_media__/photo/$id"
+                        val thumbUrl = "$base/thumb/photo/$id"
+                        val fullUrl = "$base/photo/$id"
                         photosArr.put(
                             JSONObject()
                                 .put("id", id.toString())
@@ -1920,8 +1908,8 @@ class MainActivity : AppCompatActivity() {
                                 .put("name", name)
                                 .put("album", album)
                                 .put("duration", (durMs.coerceAtLeast(0L)) / 1000.0)
-                                .put("thumbUrl", "$base/__ipod_media__/thumb/video/$id")
-                                .put("url", "$base/__ipod_media__/video/$id")
+                                .put("thumbUrl", "$base/thumb/video/$id")
+                                .put("url", "$base/video/$id")
                         )
                         count++
                     }
@@ -1938,192 +1926,6 @@ class MainActivity : AppCompatActivity() {
                 .toString()
             safeEvalJs("window.__IPOD_NATIVE_EVENT__?.($payload);")
         }
-    }
-
-    private fun handleLocalMediaRequest(
-        path: String,
-        headers: Map<String, String>?
-    ): WebResourceResponse? {
-        if (!hasMediaPermissions()) return null
-        val parts = path.removePrefix("/__ipod_media__/").split("/")
-        return try {
-            when {
-                parts.size == 3 && parts[0] == "thumb" && (parts[1] == "photo" || parts[1] == "video") -> {
-                    val id = parts[2].toLongOrNull() ?: return null
-                    val isVideo = parts[1] == "video"
-                    val uri = ContentUris.withAppendedId(
-                        if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                        else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                        id
-                    )
-                    val bmp = loadMediaThumbnail(uri, id, isVideo) ?: return null
-                    val baos = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, baos)
-                    bmp.recycle()
-                    val respHeaders = mapOf(
-                        "Cache-Control" to "private, max-age=3600",
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                    WebResourceResponse(
-                        "image/jpeg",
-                        null,
-                        200,
-                        "OK",
-                        respHeaders,
-                        ByteArrayInputStream(baos.toByteArray())
-                    )
-                }
-                parts.size == 2 && parts[0] == "photo" -> {
-                    val id = parts[1].toLongOrNull() ?: return null
-                    val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
-                    val bytes = decodeBoundedPhotoJpeg(uri, 1600) ?: return null
-                    val respHeaders = mapOf(
-                        "Cache-Control" to "private, max-age=3600",
-                        "Access-Control-Allow-Origin" to "*"
-                    )
-                    WebResourceResponse(
-                        "image/jpeg",
-                        null,
-                        200,
-                        "OK",
-                        respHeaders,
-                        ByteArrayInputStream(bytes)
-                    )
-                }
-                parts.size == 2 && parts[0] == "video" -> {
-                    val id = parts[1].toLongOrNull() ?: return null
-                    val uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id)
-                    val afd = contentResolver.openAssetFileDescriptor(uri, "r") ?: return null
-                    val totalLen = afd.length
-                    val mime = contentResolver.getType(uri)?.takeIf { it.startsWith("video/") } ?: "video/mp4"
-                    val rangeHeader = headers?.entries?.firstOrNull {
-                        it.key.equals("range", ignoreCase = true)
-                    }?.value
-
-                    if (totalLen > 0 && !rangeHeader.isNullOrBlank() && rangeHeader.startsWith("bytes=")) {
-                        val rangeSpec = rangeHeader.removePrefix("bytes=").substringBefore(",")
-                        val startStr = rangeSpec.substringBefore("-").trim()
-                        val endStr = rangeSpec.substringAfter("-", "").trim()
-                        val start = startStr.toLongOrNull()?.coerceIn(0L, totalLen - 1) ?: 0L
-                        val end = endStr.toLongOrNull()?.coerceIn(start, totalLen - 1) ?: (totalLen - 1)
-                        val chunkLen = end - start + 1
-                        val rawStream = afd.createInputStream()
-                        var toSkip = start
-                        while (toSkip > 0) {
-                            val skipped = rawStream.skip(toSkip)
-                            if (skipped <= 0) break
-                            toSkip -= skipped
-                        }
-                        val bounded = object : InputStream() {
-                            var remaining = chunkLen
-                            override fun read(): Int {
-                                if (remaining <= 0) return -1
-                                val b = rawStream.read()
-                                if (b >= 0) remaining--
-                                return b
-                            }
-                            override fun read(b: ByteArray, off: Int, len: Int): Int {
-                                if (remaining <= 0) return -1
-                                val toRead = minOf(len.toLong(), remaining).toInt()
-                                val n = rawStream.read(b, off, toRead)
-                                if (n > 0) remaining -= n
-                                return n
-                            }
-                            override fun close() {
-                                try {
-                                    rawStream.close()
-                                } finally {
-                                    afd.close()
-                                }
-                            }
-                        }
-                        val respHeaders = mapOf(
-                            "Content-Range" to "bytes $start-$end/$totalLen",
-                            "Accept-Ranges" to "bytes",
-                            "Content-Length" to chunkLen.toString(),
-                            "Access-Control-Allow-Origin" to "*"
-                        )
-                        WebResourceResponse(mime, null, 206, "Partial Content", respHeaders, bounded)
-                    } else {
-                        val rawStream = afd.createInputStream()
-                        val wrapped = object : InputStream() {
-                            override fun read(): Int = rawStream.read()
-                            override fun read(b: ByteArray, off: Int, len: Int): Int = rawStream.read(b, off, len)
-                            override fun close() {
-                                try {
-                                    rawStream.close()
-                                } finally {
-                                    afd.close()
-                                }
-                            }
-                        }
-                        val respHeaders = mutableMapOf(
-                            "Accept-Ranges" to "bytes",
-                            "Access-Control-Allow-Origin" to "*"
-                        )
-                        if (totalLen > 0) respHeaders["Content-Length"] = totalLen.toString()
-                        WebResourceResponse(mime, null, 200, "OK", respHeaders, wrapped)
-                    }
-                }
-                else -> null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun loadMediaThumbnail(uri: Uri, id: Long, isVideo: Boolean): Bitmap? {
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                contentResolver.loadThumbnail(uri, Size(160, 160), null)
-            } else {
-                @Suppress("DEPRECATION")
-                if (isVideo) {
-                    MediaStore.Video.Thumbnails.getThumbnail(
-                        contentResolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null
-                    )
-                } else {
-                    MediaStore.Images.Thumbnails.getThumbnail(
-                        contentResolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun decodeBoundedPhotoJpeg(uri: Uri, maxDim: Int): ByteArray? {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
-        val w = boundsOpts.outWidth
-        val h = boundsOpts.outHeight
-        if (w <= 0 || h <= 0) return null
-        var sample = 1
-        while ((w / sample) > maxDim * 2 || (h / sample) > maxDim * 2) {
-            sample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val bmp = contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
-        } ?: return null
-        val largest = maxOf(bmp.width, bmp.height)
-        val outBmp = if (largest > maxDim) {
-            val scale = maxDim.toFloat() / largest.toFloat()
-            Bitmap.createScaledBitmap(
-                bmp,
-                (bmp.width * scale).toInt().coerceAtLeast(1),
-                (bmp.height * scale).toInt().coerceAtLeast(1),
-                true
-            )
-        } else {
-            bmp
-        }
-        val baos = ByteArrayOutputStream()
-        outBmp.compress(Bitmap.CompressFormat.JPEG, 88, baos)
-        if (outBmp != bmp) outBmp.recycle()
-        bmp.recycle()
-        return baos.toByteArray()
     }
 
     private fun openDeviceGalleryInternal(kind: String) {
