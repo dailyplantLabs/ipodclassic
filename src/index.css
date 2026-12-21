@@ -59,17 +59,36 @@
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.42);
 }
 
-/* Iconic Apple Aqua selection bar */
+/* Iconic Apple Aqua selection bar (6th/7th Gen iPod Classic) */
 .ipod-aqua-selected {
-  background: linear-gradient(180deg, #5eb2ff 0%, #2f85f0 48%, #1a67d4 52%, #1d70e0 100%);
+  background: linear-gradient(180deg, #6ab7ff 0%, #378df2 49%, #1b6cd8 51%, #237ae8 100%);
+  border-top: 1px solid #7cc2ff;
+  border-bottom: 1px solid #1357b5;
   color: #ffffff;
-  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.28);
+  text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.32);
 }
 
-/* Glossy metallic LCD status bar */
+/* Glossy metallic LCD status bar (6th/7th Gen iPod Classic) */
 .ipod-statusbar {
-  background: linear-gradient(180deg, #fbfcfd 0%, #dfe3e8 48%, #cdd2d8 52%, #d9dde2 100%);
-  border-bottom: 1px solid #9ea4ac;
+  background: linear-gradient(180deg, #f8fafd 0%, #dce2ea 48%, #c7cfd9 52%, #d8dfe8 100%);
+  border-bottom: 1px solid #8a94a2;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* Authentic recessed metallic progress / volume trough */
+.ipod-progress-track {
+  background: linear-gradient(180deg, #c6ccd4 0%, #e4e8ee 48%, #f5f7fa 100%);
+  border: 1px solid #8f96a0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+}
+
+.ipod-progress-fill {
+  background: linear-gradient(180deg, #74c2ff 0%, #2f89f3 48%, #1562cb 52%, #2478e6 100%);
+}
+
+/* Iconic 6th Gen split-screen divider shadow on right preview pane */
+.ipod-right-pane-shadow {
+  box-shadow: inset 3px 0 6px -2px rgba(0, 0, 0, 0.14);
 }
 
 /* Marquee animation for long track titles inside Now Playing */

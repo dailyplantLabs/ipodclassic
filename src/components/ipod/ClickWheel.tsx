@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from 'react';
-import { FastForward, Pause, Play, Rewind } from '@phosphor-icons/react';
 import type { HapticLevel, IPodTheme } from '../../types/music';
 import { playButtonTick, playWheelClick } from '../../audio/clickerSound';
 import { triggerHaptic } from '../../audio/haptics';
@@ -300,14 +299,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onMenu)}
-          className="absolute top-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full text-[14px] font-bold tracking-[0.11em] transition-transform active:scale-95 md:text-[13px]"
+          className="absolute top-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full text-[13px] font-semibold tracking-[0.12em] transition-transform active:scale-95 md:text-[12px]"
           style={{ color: style.label }}
           aria-label="Menu"
         >
           MENU
         </button>
 
-        {/* Right: Next / Fast-Forward */}
+        {/* Right: Next / Fast-Forward (authentic Apple ▶▶| glyph) */}
         <button
           type="button"
           onPointerDown={() => startButtonHold('next')}
@@ -319,10 +318,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           style={{ color: style.label }}
           aria-label="Next Track"
         >
-          <FastForward size={20} weight="fill" className="md:h-[18px] md:w-[18px]" />
+          <svg width="20" height="11" viewBox="0 0 22 11" fill="currentColor" aria-hidden="true">
+            <polygon points="0,0.5 9,5.5 0,10.5" />
+            <polygon points="9.5,0.5 18.5,5.5 9.5,10.5" />
+            <rect x="19" y="0.5" width="2.4" height="10" />
+          </svg>
         </button>
 
-        {/* Left: Prev / Rewind */}
+        {/* Left: Prev / Rewind (authentic Apple |◀◀ glyph) */}
         <button
           type="button"
           onPointerDown={() => startButtonHold('prev')}
@@ -334,10 +337,14 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           style={{ color: style.label }}
           aria-label="Previous Track"
         >
-          <Rewind size={20} weight="fill" className="md:h-[18px] md:w-[18px]" />
+          <svg width="20" height="11" viewBox="0 0 22 11" fill="currentColor" aria-hidden="true">
+            <rect x="0.6" y="0.5" width="2.4" height="10" />
+            <polygon points="12.5,0.5 3.5,5.5 12.5,10.5" />
+            <polygon points="22,0.5 13,5.5 22,10.5" />
+          </svg>
         </button>
 
-        {/* Bottom: Play / Pause / Long-press Sleep */}
+        {/* Bottom: Play / Pause (authentic Apple ▶ ❚❚ glyph) */}
         <button
           type="button"
           onPointerDown={() => startButtonHold('play')}
@@ -345,15 +352,18 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
           onPointerLeave={clearHoldTimers}
           onPointerCancel={clearHoldTimers}
           onClick={guardAction(onPlayPause)}
-          className="absolute bottom-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center gap-0.5 rounded-full transition-transform active:scale-95"
+          className="absolute bottom-[5%] left-1/2 flex h-[22%] w-[44%] -translate-x-1/2 cursor-pointer items-center justify-center rounded-full transition-transform active:scale-95"
           style={{ color: style.label }}
           aria-label="Play or Pause"
         >
-          <Play size={14} weight="fill" />
-          <Pause size={14} weight="fill" />
+          <svg width="22" height="11" viewBox="0 0 22 11" fill="currentColor" aria-hidden="true">
+            <polygon points="0,0.5 9.5,5.5 0,10.5" />
+            <rect x="13" y="0.8" width="2.8" height="9.4" />
+            <rect x="18" y="0.8" width="2.8" height="9.4" />
+          </svg>
         </button>
 
-        {/* Center Select Button */}
+        {/* Center Select Button (authentic 35% ratio flat matte) */}
         <button
           type="button"
           data-center-button="true"
@@ -379,7 +389,7 @@ export const ClickWheel: React.FC<ClickWheelProps> = ({
             triggerHaptic(hapticLevel, 'tap');
             onSelect();
           }}
-          className="relative z-10 h-[36%] w-[36%] cursor-pointer rounded-full transition-transform active:scale-[0.96]"
+          className="relative z-10 h-[35%] w-[35%] cursor-pointer rounded-full transition-transform active:scale-[0.96]"
           style={{
             background: style.center,
             border: `1px solid ${style.border}`,

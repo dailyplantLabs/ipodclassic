@@ -73,19 +73,16 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
             {volume <= 0.001 ? (
               <SpeakerX size={12} weight="fill" className="shrink-0 text-rose-600" />
             ) : (
-              <SpeakerLow size={12} weight="fill" className="shrink-0 text-zinc-600" />
+              <SpeakerLow size={12} weight="fill" className="shrink-0 text-[#4f5662]" />
             )}
-            <div className="relative h-[10px] flex-1 overflow-hidden rounded-[2px] border border-zinc-400 bg-zinc-200 shadow-inner">
+            <div className="ipod-progress-track relative h-[10px] flex-1 overflow-hidden rounded-[2px]">
               <div
-                className="h-full transition-all duration-75"
-                style={{
-                  width: `${Math.round(volume * 100)}%`,
-                  background: 'linear-gradient(180deg, #74c1ff 0%, #2a85f0 48%, #1a67d4 100%)',
-                }}
+                className="ipod-progress-fill h-full transition-all duration-75"
+                style={{ width: `${Math.round(volume * 100)}%` }}
               />
             </div>
-            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-zinc-600" />
-            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-zinc-700">
+            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-[#4f5662]" />
+            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-[#3f4652]">
               {Math.round(volume * 100)}%
             </span>
           </div>
@@ -103,7 +100,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
   const isLongTitle = currentTrack.title.length > 20;
 
   return (
-    <div className="flex h-full w-full flex-col justify-between overflow-hidden bg-gradient-to-b from-white via-[#fafbfc] to-[#e9edf2] px-3 pt-2.5 pb-2 text-zinc-900 select-none">
+    <div className="flex h-full w-full flex-col justify-between overflow-hidden bg-white px-3 pt-2 pb-2 text-[#111111] select-none">
       {/* Top Track Index */}
       <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-zinc-500">
         <span className="shrink-0 tabular-nums">
@@ -159,11 +156,11 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
         </div>
       ) : (
         <div className="my-auto flex items-center gap-3">
-          {/* 3D Tilted Album Art */}
-          <div className="shrink-0" style={{ perspective: '420px' }}>
+          {/* 3D Tilted Album Art with authentic mirror reflection */}
+          <div className="shrink-0 pb-3" style={{ perspective: '420px' }}>
             <div
-              className="relative h-[106px] w-[106px] overflow-hidden rounded-[3px] border border-zinc-300 bg-zinc-900 shadow-lg"
-              style={{ transform: 'rotateY(14deg)' }}
+              className="coverflow-reflect relative h-[104px] w-[104px] overflow-hidden border border-zinc-300 bg-zinc-900 shadow-md"
+              style={{ transform: 'rotateY(16deg)' }}
             >
               {currentTrack.artwork && !artFailed ? (
                 <img
@@ -191,17 +188,17 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
           <div className="min-w-0 flex-1 overflow-hidden">
             <div className="overflow-hidden">
               <p
-                className={`text-[13px] font-extrabold leading-tight text-zinc-950 ${
+                className={`text-[13.5px] font-extrabold leading-tight text-[#111111] ${
                   isLongTitle ? 'ipod-marquee' : 'truncate'
                 }`}
               >
                 {currentTrack.title}
               </p>
             </div>
-            <p className="mt-1 truncate text-[11px] font-semibold text-zinc-600">
+            <p className="mt-1 truncate text-[11.5px] font-semibold text-[#4f5662]">
               {currentTrack.artist}
             </p>
-            <p className="mt-0.5 truncate text-[10.5px] font-medium text-zinc-500">
+            <p className="mt-0.5 truncate text-[10.5px] font-medium text-[#7b828e]">
               {currentTrack.album}
             </p>
 
@@ -232,19 +229,16 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
             {volume <= 0.001 ? (
               <SpeakerX size={12} weight="fill" className="shrink-0 text-rose-600" />
             ) : (
-              <SpeakerLow size={12} weight="fill" className="shrink-0 text-zinc-600" />
+              <SpeakerLow size={12} weight="fill" className="shrink-0 text-[#4f5662]" />
             )}
-            <div className="relative h-[10px] flex-1 overflow-hidden rounded-[2px] border border-zinc-400 bg-zinc-200 shadow-inner">
+            <div className="ipod-progress-track relative h-[10px] flex-1 overflow-hidden rounded-[2px]">
               <div
-                className="h-full transition-all duration-75"
-                style={{
-                  width: `${Math.round(volume * 100)}%`,
-                  background: 'linear-gradient(180deg, #74c1ff 0%, #2a85f0 48%, #1a67d4 100%)',
-                }}
+                className="ipod-progress-fill h-full transition-all duration-75"
+                style={{ width: `${Math.round(volume * 100)}%` }}
               />
             </div>
-            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-zinc-600" />
-            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-zinc-700">
+            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-[#4f5662]" />
+            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-[#3f4652]">
               {Math.round(volume * 100)}%
             </span>
           </div>
@@ -272,7 +266,7 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
                 const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
                 onSeek(ratio * duration);
               }}
-              className={`relative h-[10px] w-full overflow-hidden rounded-[2px] border border-zinc-400 bg-gradient-to-b from-zinc-300 to-zinc-100 shadow-inner ${
+              className={`ipod-progress-track relative h-[10px] w-full overflow-hidden rounded-[2px] ${
                 !isRadio && duration > 0 ? 'cursor-pointer' : ''
               }`}
             >
@@ -287,11 +281,8 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
               ) : (
                 <>
                   <div
-                    className="h-full transition-[width] duration-150"
-                    style={{
-                      width: `${pct}%`,
-                      background: 'linear-gradient(180deg, #74c1ff 0%, #2a85f0 48%, #1a67d4 100%)',
-                    }}
+                    className="ipod-progress-fill h-full transition-[width] duration-150"
+                    style={{ width: `${pct}%` }}
                   />
                   {mode === 'scrub' && (
                     <div

@@ -66,11 +66,11 @@ export const IPodHardware: React.FC<IPodHardwareProps> = ({
       <div
         className={`ipod-chassis-${theme} relative flex h-[100dvh] w-full flex-col rounded-none px-4 pt-[max(26px,env(safe-area-inset-top))] pb-[max(16px,env(safe-area-inset-bottom))] md:h-[600px] md:w-[364px] md:rounded-[36px] md:px-[18px] md:pt-[20px] md:pb-[20px] md:transition-colors md:duration-200`}
       >
-        {/* Recessed Black LCD Bezel (4:3, crisp & centered) */}
-        <div className="relative mx-auto flex aspect-[4/3] max-h-[44dvh] w-full max-w-[420px] shrink-0 flex-col overflow-hidden rounded-[14px] border-[4px] border-zinc-950 bg-black p-[4px] md:aspect-auto md:h-[268px] md:max-h-none md:max-w-none md:rounded-[12px] md:border-[3px]">
+        {/* Recessed Black LCD Bezel (authentic 4:3 iPod Classic hardware corners) */}
+        <div className="relative mx-auto flex aspect-[4/3] max-h-[44dvh] w-full max-w-[420px] shrink-0 flex-col overflow-hidden rounded-[6px] border-[3px] border-zinc-950 bg-black p-[3px] md:aspect-auto md:h-[268px] md:max-h-none md:max-w-none">
           {/* Crisp 4:3 LCD Screen — Wheel-only operation (non-touchable), with Backlight Dim, Brightness & Sleep */}
           <div
-            className="lcd-font pointer-events-none relative flex h-full w-full flex-col overflow-hidden rounded-[7px] bg-white select-none transition-[filter] duration-500 md:rounded-[6px]"
+            className="lcd-font pointer-events-none relative flex h-full w-full flex-col overflow-hidden rounded-[2px] bg-white select-none transition-[filter] duration-500"
             style={{
               filter:
                 isBacklightDimmed && !isSleeping

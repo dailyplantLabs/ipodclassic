@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CaretRight, MusicNotes, SpeakerHigh } from '@phosphor-icons/react';
 
 export interface ListMenuRow {
@@ -33,31 +33,54 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
   const listRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const [brokenArts, setBrokenArts] = useState<Record<string, boolean>>({});
+  const [scrollState, setScrollState] = useState({ visible: false, thumbPct: 100, topPct: 0 });
+
+  const syncScrollbar = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const { scrollHeight, clientHeight, scrollTop } = el;
+    if (scrollHeight <= clientHeight + 2) {
+      setScrollState({ visible: false, thumbPct: 100, topPct: 0 });
+      return;
+    }
+    const thumbPct = Math.max(18, (clientHeight / scrollHeight) * 100);
+    const maxScroll = Math.max(1, scrollHeight - clientHeight);
+    const topPct = (scrollTop / maxScroll) * (100 - thumbPct);
+    setScrollState({ visible: true, thumbPct, topPct });
+  }, []);
 
   useEffect(() => {
     const container = listRef.current;
     const el = activeRef.current;
-    if (!container || !el) return;
-    const elTop = el.offsetTop;
-    const elBottom = elTop + el.offsetHeight;
-    if (elTop < container.scrollTop) {
-      container.scrollTop = elTop;
-    } else if (elBottom > container.scrollTop + container.clientHeight) {
-      container.scrollTop = elBottom - container.clientHeight;
+    if (container && el) {
+      const elTop = el.offsetTop;
+      const elBottom = elTop + el.offsetHeight;
+      if (elTop < container.scrollTop) {
+        container.scrollTop = elTop;
+      } else if (elBottom > container.scrollTop + container.clientHeight) {
+        container.scrollTop = elBottom - container.clientHeight;
+      }
     }
-  }, [selectedIndex, rows.length]);
+    syncScrollbar();
+  }, [selectedIndex, rows.length, syncScrollbar]);
 
   if (rows.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center bg-white px-4 text-center text-[11.5px] font-medium text-zinc-500">
+      <div className="flex h-full items-center justify-center bg-white px-4 text-center text-[12px] font-semibold text-[#666d78]">
         {emptyText}
       </div>
     );
   }
 
   return (
-    <div className="relative h-full w-full bg-white text-zinc-900">
-      <div ref={listRef} className="ipod-scroll h-full w-full overflow-x-hidden overflow-y-auto">
+    <div className="relative h-full w-full bg-white text-[#111111]">
+      <div
+        ref={listRef}
+        onScroll={syncScrollbar}
+        className={`ipod-scroll h-full w-full overflow-x-hidden overflow-y-auto ${
+          scrollState.visible ? 'pr-[7px]' : ''
+        }`}
+      >
         {rows.map((row, idx) => {
           const isSelected = idx === selectedIndex;
           const isBlinking = blinkingRowId === row.id;
@@ -70,14 +93,12 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                 ref={isSelected ? activeRef : null}
                 type="button"
                 onClick={() => onRowClick(idx)}
-                className={`flex h-[42px] w-full cursor-pointer items-center justify-between gap-2 border-b border-zinc-100 px-2 text-left transition-colors ${
-                  isSelected
-                    ? 'ipod-aqua-selected border-transparent'
-                    : 'text-zinc-900 hover:bg-zinc-50'
+                className={`flex h-[40px] w-full cursor-pointer items-center justify-between gap-2 px-2 text-left ${
+                  isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-50'
                 } ${isBlinking ? 'ipod-blink' : ''}`}
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2">
-                  <div className="h-[32px] w-[32px] shrink-0 overflow-hidden rounded-[2px] border border-zinc-300/80 bg-zinc-800 shadow-xs">
+                  <div className="h-[30px] w-[30px] shrink-0 overflow-hidden border border-zinc-300 bg-zinc-800">
                     {row.artwork && !brokenArts[row.artwork] ? (
                       <img
                         src={row.artwork}
@@ -90,7 +111,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center text-zinc-300">
-                        <MusicNotes size={14} weight="fill" />
+                        <MusicNotes size={13} weight="fill" />
                       </div>
                     )}
                   </div>
@@ -99,7 +120,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                     {row.subtitle && (
                       <p
                         className={`mt-0.5 truncate text-[9.5px] font-medium leading-tight ${
-                          isSelected ? 'text-sky-100' : 'text-zinc-500'
+                          isSelected ? 'text-sky-100' : 'text-[#666d78]'
                         }`}
                       >
                         {row.subtitle}
@@ -112,12 +133,12 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                     <SpeakerHigh
                       size={11}
                       weight="fill"
-                      className={isSelected ? 'text-white' : 'text-sky-600'}
+                      className={isSelected ? 'text-white' : 'text-[#1d6fe0]'}
                     />
                   )}
                   {row.badgeText && (
                     <span
-                      className="rounded px-1 py-[0.5px] text-[8px] font-extrabold text-white"
+                      className="rounded-[2px] px-1 py-[0.5px] text-[8px] font-extrabold text-white"
                       style={{
                         backgroundColor: isSelected
                           ? 'rgba(255,255,255,0.28)'
@@ -131,7 +152,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                     <CaretRight
                       size={11}
                       weight="bold"
-                      className={isSelected ? 'text-white' : 'text-zinc-400'}
+                      className={isSelected ? 'text-white' : 'text-[#888e96]'}
                     />
                   )}
                 </div>
@@ -145,14 +166,14 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
               ref={isSelected ? activeRef : null}
               type="button"
               onClick={() => onRowClick(idx)}
-              className={`flex h-[26px] w-full cursor-pointer items-center justify-between gap-1.5 border-b border-zinc-100 px-2.5 text-left text-[12px] font-bold transition-colors ${
-                isSelected ? 'ipod-aqua-selected border-transparent' : 'text-zinc-900 hover:bg-zinc-50'
+              className={`flex h-[24px] w-full cursor-pointer items-center justify-between gap-1.5 px-2.5 text-left text-[12px] font-bold ${
+                isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-50'
               } ${isBlinking ? 'ipod-blink' : ''}`}
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 {row.badgeText && (
                   <span
-                    className="shrink-0 rounded px-1 py-[0.5px] text-[8.5px] font-extrabold text-white"
+                    className="shrink-0 rounded-[2px] px-1 py-[0.5px] text-[8px] font-extrabold text-white"
                     style={{
                       backgroundColor: isSelected
                         ? 'rgba(255,255,255,0.28)'
@@ -169,13 +190,13 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                   <SpeakerHigh
                     size={11}
                     weight="fill"
-                    className={isSelected ? 'text-white' : 'text-sky-600'}
+                    className={isSelected ? 'text-white' : 'text-[#1d6fe0]'}
                   />
                 )}
                 {row.subValue && (
                   <span
                     className={`max-w-[124px] truncate text-[10.5px] font-semibold ${
-                      isSelected ? 'text-sky-100' : 'text-zinc-500'
+                      isSelected ? 'text-sky-100' : 'text-[#666d78]'
                     }`}
                   >
                     {row.subValue}
@@ -185,7 +206,7 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                   <CaretRight
                     size={11}
                     weight="bold"
-                    className={isSelected ? 'text-white' : 'text-zinc-400'}
+                    className={isSelected ? 'text-white' : 'text-[#888e96]'}
                   />
                 )}
               </div>
@@ -193,6 +214,23 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
           );
         })}
       </div>
+
+      {/* Authentic Classic iPod Right-Edge Scrollbar */}
+      {scrollState.visible && (
+        <div
+          className="pointer-events-none absolute top-[2px] right-[2px] bottom-[2px] w-[5px] rounded-full border border-[#c3c9d1] bg-[#edf0f4]"
+          aria-hidden="true"
+        >
+          <div
+            className="absolute right-0 left-0 rounded-full"
+            style={{
+              height: `${scrollState.thumbPct}%`,
+              top: `${scrollState.topPct}%`,
+              background: 'linear-gradient(90deg, #5eb2ff 0%, #1d70e0 100%)',
+            }}
+          />
+        </div>
+      )}
 
       {/* Authentic Quick-Scroll Initial Letter Overlay */}
       {quickScrollLetter && (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, Keyboard, MusicNotes, X } from '@phosphor-icons/react';
+import { Keyboard, MusicNotes, X } from '@phosphor-icons/react';
 import type {
   BacklightTimer,
   BrightnessLevel,
@@ -31,7 +31,7 @@ import {
   type ExternalQueueState,
 } from './services/nativeBridge';
 import { IPodHardware } from './components/ipod/IPodHardware';
-import { MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
+import { AnalogClockFace, MainMenuView, type MainMenuItem } from './components/ipod/MainMenuView';
 import { ListMenuView, type ListMenuRow } from './components/ipod/ListMenuView';
 import {
   NowPlayingView,
@@ -1445,12 +1445,12 @@ export function App() {
       return (
         <div
           key={key}
-          className={`flex h-full w-full flex-col items-center justify-center bg-zinc-950 px-4 text-center text-white ${enterClass}`}
+          className={`flex h-full w-full flex-col items-center justify-center bg-black px-4 text-center text-white ${enterClass}`}
         >
           {tr ? (
             <>
-              <div className="mb-3 [perspective:420px]">
-                <div className="h-[116px] w-[116px] overflow-hidden rounded-[4px] border border-white/25 bg-zinc-800 shadow-2xl">
+              <div className="mb-5 [perspective:420px]">
+                <div className="coverflow-reflect h-[112px] w-[112px] overflow-hidden border border-white/25 bg-zinc-900 shadow-2xl">
                   {tr.artwork ? (
                     <img
                       src={tr.artwork}
@@ -1464,8 +1464,8 @@ export function App() {
                   )}
                 </div>
               </div>
-              <p className="w-full truncate text-[12.5px] font-extrabold">{tr.title}</p>
-              <p className="w-full truncate text-[10.5px] text-zinc-300">{tr.artist}</p>
+              <p className="w-full truncate text-[12px] font-bold text-white">{tr.title}</p>
+              <p className="w-full truncate text-[10.5px] font-medium text-zinc-300">{tr.artist}</p>
               {tr.album && (
                 <p className="w-full truncate text-[9.5px] text-zinc-400">{tr.album}</p>
               )}
@@ -1486,19 +1486,21 @@ export function App() {
       const ss = String(clockNow.getSeconds()).padStart(2, '0');
       const dateStr = clockNow.toLocaleDateString(
         settings.language === 'ko' ? 'ko-KR' : 'en-US',
-        { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' },
+        { year: 'numeric', month: 'short', day: 'numeric', weekday: 'short' },
       );
       return (
         <div
           key={key}
-          className={`flex h-full w-full flex-col items-center justify-center gap-2 bg-zinc-950 px-4 text-center text-white ${enterClass}`}
+          className={`flex h-full w-full items-center justify-center gap-4 bg-gradient-to-b from-[#f4f6f9] to-[#d6dce6] px-4 text-[#111111] ${enterClass}`}
         >
-          <Clock size={26} weight="duotone" className="text-sky-400" />
-          <p className="text-[38px] font-extrabold leading-none tracking-tight tabular-nums">
-            {hh}:{mm}
-            <span className="ml-1 text-[20px] font-semibold text-zinc-400">{ss}</span>
-          </p>
-          <p className="text-[11px] font-medium text-zinc-300">{dateStr}</p>
+          <AnalogClockFace date={clockNow} size={118} />
+          <div className="min-w-0 text-left">
+            <p className="text-[28px] font-extrabold leading-none tracking-tight tabular-nums text-[#111111]">
+              {hh}:{mm}
+            </p>
+            <p className="mt-1 text-[16px] font-bold tabular-nums text-[#5a606a]">:{ss}</p>
+            <p className="mt-2 text-[10.5px] font-semibold text-[#4f5662]">{dateStr}</p>
+          </div>
         </div>
       );
     }

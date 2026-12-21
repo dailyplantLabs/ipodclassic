@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   CaretRight,
-  Clock,
   FilmSlate,
   Images,
   MicrophoneStage,
@@ -48,6 +47,94 @@ function formatClockTime(d: Date): string {
   return `${hh}:${mm}:${ss}`;
 }
 
+export const AnalogClockFace: React.FC<{ date: Date; size?: number }> = ({ date, size = 92 }) => {
+  const sec = date.getSeconds();
+  const min = date.getMinutes() + sec / 60;
+  const hr = (date.getHours() % 12) + min / 60;
+
+  const secAngle = sec * 6;
+  const minAngle = min * 6;
+  const hrAngle = hr * 30;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 100 100"
+      aria-label={`Clock ${formatClockTime(date)}`}
+    >
+      <defs>
+        <linearGradient id="ipodClockRim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#f3f5f8" />
+          <stop offset="50%" stopColor="#cfd5de" />
+          <stop offset="100%" stopColor="#8c94a0" />
+        </linearGradient>
+        <radialGradient id="ipodClockDial" cx="50%" cy="38%" r="65%">
+          <stop offset="0%" stopColor="#ffffff" />
+          <stop offset="100%" stopColor="#e4e8ee" />
+        </radialGradient>
+      </defs>
+      {/* Metallic outer bezel */}
+      <circle cx="50" cy="50" r="47" fill="url(#ipodClockRim)" stroke="#6c7480" strokeWidth="1.5" />
+      {/* White analog dial */}
+      <circle cx="50" cy="50" r="42" fill="url(#ipodClockDial)" stroke="#b3bac4" strokeWidth="1" />
+      {/* 12 hour ticks */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const angle = i * 30;
+        const isMajor = i % 3 === 0;
+        return (
+          <line
+            key={i}
+            x1="50"
+            y1={isMajor ? '11.5' : '13'}
+            x2="50"
+            y2={isMajor ? '19.5' : '17.5'}
+            stroke="#1b1d21"
+            strokeWidth={isMajor ? '2.4' : '1.4'}
+            strokeLinecap="round"
+            transform={`rotate(${angle} 50 50)`}
+          />
+        );
+      })}
+      {/* Hour hand */}
+      <line
+        x1="50"
+        y1="54"
+        x2="50"
+        y2="27"
+        stroke="#111111"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        transform={`rotate(${hrAngle} 50 50)`}
+      />
+      {/* Minute hand */}
+      <line
+        x1="50"
+        y1="55"
+        x2="50"
+        y2="19"
+        stroke="#111111"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        transform={`rotate(${minAngle} 50 50)`}
+      />
+      {/* Red second hand */}
+      <line
+        x1="50"
+        y1="58"
+        x2="50"
+        y2="15"
+        stroke="#d92626"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        transform={`rotate(${secAngle} 50 50)`}
+      />
+      {/* Center cap */}
+      <circle cx="50" cy="50" r="3" fill="#d92626" stroke="#111111" strokeWidth="1" />
+    </svg>
+  );
+};
+
 export const MainMenuView: React.FC<MainMenuViewProps> = ({
   items,
   selectedIndex,
@@ -69,7 +156,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
     setArtFailed(false);
   }, [currentTrack?.id, currentTrack?.artwork]);
 
-  // Live ticking clock while Extras is highlighted (classic 6th Gen iPod signature)
+  // Live ticking analog & digital clock while Extras is highlighted
   useEffect(() => {
     if (!isExtras) return;
     setNow(new Date());
@@ -96,27 +183,34 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
     if (mode === 'music' || mode === 'now-playing') {
       if (currentTrack) {
         return (
-          <div className="flex h-full flex-col items-center justify-center p-2.5 text-center">
-            <div className="relative mb-2 h-[104px] w-[104px] overflow-hidden rounded-[4px] border border-zinc-300 shadow-md">
-              {currentTrack.artwork && !artFailed ? (
-                <img
-                  src={currentTrack.artwork}
-                  alt={currentTrack.title}
-                  className="h-full w-full object-cover"
-                  onError={() => setArtFailed(true)}
-                />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center bg-zinc-800 text-zinc-300">
-                  <MusicNotes size={28} weight="fill" />
-                </div>
-              )}
+          <div className="flex h-full flex-col items-center justify-center bg-gradient-to-b from-[#fbfcfd] via-[#f1f4f8] to-[#dfe4ec] px-3 py-2 text-center">
+            <div className="mb-3 [perspective:360px]">
+              <div
+                className="coverflow-reflect h-[96px] w-[96px] overflow-hidden border border-zinc-400/70 bg-zinc-900 shadow-lg"
+                style={{ transform: 'rotateY(14deg)' }}
+              >
+                {currentTrack.artwork && !artFailed ? (
+                  <img
+                    src={currentTrack.artwork}
+                    alt={currentTrack.title}
+                    className="h-full w-full object-cover"
+                    onError={() => setArtFailed(true)}
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-zinc-300">
+                    <MusicNotes size={30} weight="fill" />
+                  </div>
+                )}
+              </div>
             </div>
-            <p className="w-full truncate text-[11px] font-bold text-zinc-900">
+            <p className="w-full truncate text-[11px] font-bold text-[#111111]">
               {currentTrack.title}
             </p>
-            <p className="w-full truncate text-[10px] text-zinc-500">{currentTrack.artist}</p>
+            <p className="w-full truncate text-[9.5px] font-medium text-[#5a606a]">
+              {currentTrack.artist}
+            </p>
             {externalSourceApp && (
-              <span className="mt-1 max-w-full truncate rounded-full bg-emerald-600 px-2 py-[1px] text-[8.5px] font-bold text-white">
+              <span className="mt-1 max-w-full truncate rounded-[2px] bg-[#1d6fe0] px-1.5 py-[1px] text-[8px] font-bold text-white">
                 {externalSourceApp}
               </span>
             )}
@@ -125,17 +219,10 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
       }
 
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-500 shadow-xs">
-            <MusicNotes size={26} weight="duotone" />
-          </div>
-          <p className="text-[10.5px] font-bold leading-snug text-zinc-700">
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
+          <MusicNotes size={54} weight="fill" className="text-[#8e97a4] drop-shadow-[0_2px_3px_rgba(0,0,0,0.16)]" />
+          <p className="text-[10px] font-bold text-[#4a515c]">
             {lang === 'ko' ? '외부 앱 재생 대기 중' : 'Waiting for Music App'}
-          </p>
-          <p className="text-[9px] leading-snug text-zinc-500">
-            {lang === 'ko'
-              ? '음악 앱에서 곡을 재생하세요'
-              : 'Play a track in any music app'}
           </p>
         </div>
       );
@@ -143,11 +230,9 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 
     if (mode === 'videos') {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
-            <FilmSlate size={34} weight="duotone" />
-          </div>
-          <p className="text-[11px] font-bold text-zinc-700">
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
+          <FilmSlate size={54} weight="fill" className="text-[#4f5866] drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
+          <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '동영상' : 'Videos'}
           </p>
         </div>
@@ -156,11 +241,9 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 
     if (mode === 'photos') {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
-            <Images size={34} weight="duotone" />
-          </div>
-          <p className="text-[11px] font-bold text-zinc-700">
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
+          <Images size={54} weight="fill" className="text-[#4f5866] drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
+          <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '사진' : 'Photos'}
           </p>
         </div>
@@ -169,11 +252,9 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
 
     if (mode === 'podcasts') {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-zinc-700 shadow-xs">
-            <MicrophoneStage size={34} weight="duotone" />
-          </div>
-          <p className="text-[11px] font-bold text-zinc-700">
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
+          <MicrophoneStage size={54} weight="fill" className="text-[#4f5866] drop-shadow-[0_2px_3px_rgba(0,0,0,0.18)]" />
+          <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '팟캐스트' : 'Podcasts'}
           </p>
         </div>
@@ -187,40 +268,40 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
         weekday: 'short',
       });
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-1.5 bg-zinc-900 px-3 text-center text-white">
-          <Clock size={26} weight="duotone" className="text-sky-400" />
-          <p className="text-[20px] font-extrabold tracking-tight tabular-nums leading-none">
-            {formatClockTime(now)}
-          </p>
-          <p className="text-[10px] font-semibold text-zinc-300">{dateStr}</p>
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#eef2f7] to-[#cfd6e0] px-2 text-center">
+          <AnalogClockFace date={now} size={96} />
+          <div>
+            <p className="text-[13px] font-extrabold tracking-tight text-[#111111] tabular-nums leading-none">
+              {formatClockTime(now)}
+            </p>
+            <p className="mt-0.5 text-[9.5px] font-semibold text-[#4f5662]">{dateStr}</p>
+          </div>
         </div>
       );
     }
 
     if (mode === 'shuffle') {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 px-3 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl border border-zinc-300 bg-white text-sky-600 shadow-xs">
-            <Shuffle size={34} weight="bold" />
-          </div>
-          <p className="text-[11px] font-bold text-zinc-700">
+        <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] px-3 text-center">
+          <Shuffle size={52} weight="bold" className="text-[#237ae8] drop-shadow-[0_2px_3px_rgba(0,0,0,0.14)]" />
+          <p className="text-[11px] font-bold text-[#3f4652]">
             {lang === 'ko' ? '노래 임의 재생' : 'Shuffle Songs'}
           </p>
         </div>
       );
     }
 
-    // Settings preview
+    // Settings preview — mini classic iPod silhouette
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 bg-zinc-100 p-3">
+      <div className="flex h-full flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#fbfcfd] to-[#dce2ea] p-3">
         <div
-          className="h-[112px] w-[72px] rounded-[10px] border border-zinc-400/60 p-1.5 shadow-md"
+          className="h-[112px] w-[70px] rounded-[9px] border border-zinc-500/50 p-1.5 shadow-md"
           style={{ backgroundColor: THEME_PREVIEW_COLOR[theme] }}
         >
-          <div className="mb-2 h-[42px] w-full rounded-[3px] border border-zinc-700 bg-zinc-900" />
-          <div className="mx-auto h-[38px] w-[38px] rounded-full border border-zinc-500/40 bg-white/80" />
+          <div className="mb-2 h-[42px] w-full rounded-[2px] border border-zinc-800 bg-zinc-900" />
+          <div className="mx-auto h-[38px] w-[38px] rounded-full border border-zinc-500/40 bg-white/85" />
         </div>
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-zinc-600">
+        <span className="text-[9.5px] font-bold uppercase tracking-wide text-[#4f5662]">
           {theme}
         </span>
       </div>
@@ -228,11 +309,11 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   };
 
   return (
-    <div className="flex h-full w-full bg-white text-zinc-900">
-      {/* Left 50%: Scrollable classic iPod menu */}
+    <div className="flex h-full w-full bg-white text-[#111111]">
+      {/* Left 50%: Pure white classic 6th Gen menu (24px rows, zero dividers) */}
       <div
         ref={menuListRef}
-        className="ipod-scroll h-full w-1/2 overflow-x-hidden overflow-y-auto border-r border-zinc-300 bg-white"
+        className="ipod-scroll h-full w-1/2 overflow-x-hidden overflow-y-auto border-r border-[#c8ced6] bg-white"
       >
         {items.map((item, idx) => {
           const isSelected = idx === selectedIndex;
@@ -242,23 +323,23 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
               ref={isSelected ? activeRef : null}
               type="button"
               onClick={() => onItemClick(idx)}
-              className={`flex h-[26px] w-full cursor-pointer items-center justify-between px-2 text-left text-[12px] font-bold transition-colors ${
-                isSelected ? 'ipod-aqua-selected' : 'text-zinc-900 hover:bg-zinc-100'
+              className={`flex h-[24px] w-full cursor-pointer items-center justify-between px-2 text-left text-[12px] font-bold ${
+                isSelected ? 'ipod-aqua-selected' : 'text-[#111111] hover:bg-zinc-100'
               }`}
             >
               <span className="truncate">{item.label}</span>
               <CaretRight
                 size={11}
                 weight="bold"
-                className={isSelected ? 'shrink-0 text-white' : 'shrink-0 text-zinc-400'}
+                className={isSelected ? 'shrink-0 text-white' : 'shrink-0 text-[#888e96]'}
               />
             </button>
           );
         })}
       </div>
 
-      {/* Right 50%: Dynamic classic preview */}
-      <div className="h-full w-1/2 overflow-hidden">{renderPreview()}</div>
+      {/* Right 50%: Classic split-screen preview with subtle inset divider shadow */}
+      <div className="ipod-right-pane-shadow h-full w-1/2 overflow-hidden">{renderPreview()}</div>
     </div>
   );
 };
