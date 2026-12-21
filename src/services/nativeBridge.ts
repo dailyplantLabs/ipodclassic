@@ -34,6 +34,7 @@ interface AndroidBridge {
   hasNotificationListenerAccess?: () => boolean;
   openNotificationListenerSettings?: () => void;
   launchMusicApp?: (pkg: string) => void;
+  getInstalledMusicApps?: () => string;
 }
 
 declare global {
@@ -244,6 +245,18 @@ export const nativeBridge = {
       window.IPodAndroidBridge?.launchMusicApp?.(pkg);
     } catch {
       // ignore
+    }
+  },
+
+  getInstalledMusicApps(): string[] {
+    if (getPlatform() !== 'android') return [];
+    try {
+      const raw = window.IPodAndroidBridge?.getInstalledMusicApps?.();
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+      return [];
     }
   },
 

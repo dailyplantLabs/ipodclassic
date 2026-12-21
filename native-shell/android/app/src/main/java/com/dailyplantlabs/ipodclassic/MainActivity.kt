@@ -114,6 +114,18 @@ class MainActivity : AppCompatActivity() {
             "star" to "별"
         )
 
+        private val KNOWN_MUSIC_APPS = listOf(
+            "YouTube Music" to "com.google.android.apps.youtube.music",
+            "Spotify" to "com.spotify.music",
+            "멜론" to "com.iloen.melon",
+            "지니" to "com.ktmusic.geniemusic",
+            "FLO" to "skplanet.musicmate",
+            "VIBE" to "com.naver.vibe",
+            "벅스" to "com.neowiz.android.bugs",
+            "Apple Music" to "com.apple.android.music",
+            "SoundCloud" to "com.soundcloud.android"
+        )
+
         private fun defaultAllowedHosts(): Set<String> {
             return BuildConfig.DEFAULT_ALLOWED_HOSTS
                 .split(",")
@@ -1028,28 +1040,27 @@ class MainActivity : AppCompatActivity() {
         }
         container.addView(extPermBtn)
 
-        val quickApps = listOf(
-            "YouTube Music" to "com.google.android.apps.youtube.music",
-            "Spotify" to "com.spotify.music",
-            "멜론" to "com.iloen.melon"
-        ).filter { (_, pkg) -> packageManager.getLaunchIntentForPackage(pkg) != null }
+        val quickApps = KNOWN_MUSIC_APPS
+            .filter { (_, pkg) -> packageManager.getLaunchIntentForPackage(pkg) != null }
         if (quickApps.isNotEmpty()) {
-            val quickAppRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+            quickApps.chunked(3).forEach { chunk ->
+                val quickAppRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                for ((label, pkg) in chunk) {
+                    quickAppRow.addView(Button(this).apply {
+                        text = label
+                        textSize = 11f
+                        isAllCaps = false
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        setOnClickListener {
+                            switcherDialog?.dismiss()
+                            launchMusicAppInternal(pkg)
+                        }
+                    })
+                }
+                container.addView(quickAppRow)
             }
-            for ((label, pkg) in quickApps) {
-                quickAppRow.addView(Button(this).apply {
-                    text = label
-                    textSize = 11f
-                    isAllCaps = false
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        switcherDialog?.dismiss()
-                        launchMusicAppInternal(pkg)
-                    }
-                })
-            }
-            container.addView(quickAppRow)
         }
 
         // Bookmark header & add button
@@ -1388,15 +1399,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchMusicAppInternal(pkg: String) {
+        val label = KNOWN_MUSIC_APPS.firstOrNull { it.second == pkg }?.first ?: pkg
         try {
             val intent = packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) {
                 startActivity(intent)
             } else {
-                Toast.makeText(this, "앱이 설치되어 있지 않습니다 ($pkg)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "$label 앱이 설치되어 있지 않습니다", Toast.LENGTH_SHORT).show()
             }
         } catch (_: Exception) {
-            Toast.makeText(this, "앱을 실행할 수 없습니다", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "$label 앱을 실행할 수 없습니다", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1514,6 +1526,21 @@ class MainActivity : AppCompatActivity() {
         fun launchMusicApp(pkg: String) {
             if (!isBridgeAllowed(currentMainUrl)) return
             mainHandler.post { launchMusicAppInternal(pkg) }
+        }
+
+        @JavascriptInterface
+        fun getInstalledMusicApps(): String {
+            if (!isBridgeAllowed(currentMainUrl)) return "[]"
+            val arr = JSONArray()
+            for ((_, pkg) in KNOWN_MUSIC_APPS) {
+                try {
+                    if (packageManager.getLaunchIntentForPackage(pkg) != null) {
+                        arr.put(pkg)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            return arr.toString()
         }
 
         @JavascriptInterface

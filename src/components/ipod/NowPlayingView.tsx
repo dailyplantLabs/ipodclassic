@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SpeakerHigh, SpeakerLow, SpeakerX, Star } from '@phosphor-icons/react';
+import { MusicNotes, SpeakerHigh, SpeakerLow, SpeakerX, Star } from '@phosphor-icons/react';
 import type { EQPreset, PlaybackState } from '../../types/music';
 import { SERVICE_META } from '../../data/starterLibrary';
 import { EQ_LABELS, type I18nStrings } from '../../i18n/strings';
@@ -16,6 +16,10 @@ interface NowPlayingViewProps {
   strings: I18nStrings;
   rating: number;
   seekIndicator?: 'ff' | 'rw' | null;
+  customBadgeColor?: string;
+  externalMode?: boolean;
+  waitingTitle?: string;
+  waitingSubtitle?: string;
   onSeek: (seconds: number) => void;
 }
 
@@ -37,6 +41,10 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
   strings,
   rating,
   seekIndicator,
+  customBadgeColor,
+  externalMode = false,
+  waitingTitle,
+  waitingSubtitle,
   onSeek,
 }) => {
   const [artFailed, setArtFailed] = useState(false);
@@ -49,14 +57,47 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
 
   if (!currentTrack) {
     return (
-      <div className="flex h-full items-center justify-center bg-white text-[12px] font-medium text-zinc-500">
-        {strings.queueEmpty}
+      <div className="flex h-full w-full flex-col justify-between bg-white px-3 pt-2.5 pb-2 text-zinc-900 select-none">
+        <div className="my-auto flex flex-col items-center justify-center gap-2 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-400">
+            <MusicNotes size={28} weight="duotone" />
+          </div>
+          <p className="text-[12px] font-bold text-zinc-800">
+            {waitingTitle || strings.queueEmpty}
+          </p>
+          {waitingSubtitle && (
+            <p className="text-[10px] font-medium text-zinc-500">{waitingSubtitle}</p>
+          )}
+        </div>
+        {showVolumeBar && (
+          <div className="flex shrink-0 items-center gap-1.5 pt-1">
+            {volume <= 0.001 ? (
+              <SpeakerX size={12} weight="fill" className="shrink-0 text-rose-600" />
+            ) : (
+              <SpeakerLow size={12} weight="fill" className="shrink-0 text-zinc-600" />
+            )}
+            <div className="relative h-[10px] flex-1 overflow-hidden rounded-[2px] border border-zinc-400 bg-zinc-200 shadow-inner">
+              <div
+                className="h-full transition-all duration-75"
+                style={{
+                  width: `${Math.round(volume * 100)}%`,
+                  background: 'linear-gradient(180deg, #74c1ff 0%, #2a85f0 48%, #1a67d4 100%)',
+                }}
+              />
+            </div>
+            <SpeakerHigh size={12} weight="fill" className="shrink-0 text-zinc-600" />
+            <span className="w-[28px] shrink-0 text-right text-[9.5px] font-bold tabular-nums text-zinc-700">
+              {Math.round(volume * 100)}%
+            </span>
+          </div>
+        )}
       </div>
     );
   }
 
   const isRadio =
     currentTrack.service === 'radio' ||
+    (externalMode && duration <= 0) ||
     (currentTrack.service === 'youtube' && (currentTrack.duration <= 0 || duration <= 0 || duration > 43200));
   const pct = !isRadio && duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
   const remaining = !isRadio && duration > 0 ? Math.max(0, duration - currentTime) : 0;
@@ -67,11 +108,15 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
       {/* Top Track Index */}
       <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-zinc-500">
         <span className="shrink-0 tabular-nums">
-          {queue.length > 0 ? `${Math.max(1, queueIndex + 1)} / ${queue.length}` : '1 / 1'}
+          {externalMode
+            ? strings.externalModeBadge
+            : queue.length > 0
+              ? `${Math.max(1, queueIndex + 1)} / ${queue.length}`
+              : '1 / 1'}
         </span>
         <span
           className="max-w-[68%] truncate rounded px-1.5 py-[1px] text-[8.5px] font-extrabold text-white"
-          style={{ backgroundColor: SERVICE_META[currentTrack.service].color }}
+          style={{ backgroundColor: customBadgeColor || SERVICE_META[currentTrack.service].color }}
         >
           {bridgeLabel || SERVICE_META[currentTrack.service].label}
         </span>
@@ -83,20 +128,35 @@ export const NowPlayingView: React.FC<NowPlayingViewProps> = ({
           <div className="mb-1 text-[11px] font-extrabold text-zinc-900">{strings.trackInfo}</div>
           <div className="grid grid-cols-[62px_1fr] gap-y-1">
             <span className="text-zinc-500">{strings.source}</span>
-            <span className="truncate font-semibold">{SERVICE_META[currentTrack.service].label}</span>
+            <span className="truncate font-semibold">
+              {externalMode ? bridgeLabel || currentTrack.artist : SERVICE_META[currentTrack.service].label}
+            </span>
             <span className="text-zinc-500">{strings.engine}</span>
             <span className="truncate font-semibold">
-              {playback.usingFallbackAudio
-                ? 'YT Audio Proxy'
-                : playback.activeEngine === 'youtube-iframe'
-                  ? 'YouTube IFrame'
-                  : 'Web Audio HTML5'}
+              {externalMode
+                ? lang === 'ko'
+                  ? '외부 앱 리모컨'
+                  : 'External Remote'
+                : playback.usingFallbackAudio
+                  ? 'YT Audio Proxy'
+                  : playback.activeEngine === 'youtube-iframe'
+                    ? 'YouTube IFrame'
+                    : 'Web Audio HTML5'}
             </span>
-            <span className="text-zinc-500">{strings.eq}</span>
-            <span className="truncate font-semibold">{EQ_LABELS[eqPreset][lang]}</span>
+            {!externalMode && (
+              <>
+                <span className="text-zinc-500">{strings.eq}</span>
+                <span className="truncate font-semibold">{EQ_LABELS[eqPreset][lang]}</span>
+              </>
+            )}
             <span className="text-zinc-500">{strings.duration}</span>
             <span className="font-semibold">{isRadio ? strings.live : formatTime(duration)}</span>
           </div>
+          {externalMode && (
+            <p className="mt-1.5 truncate text-[9px] font-medium text-zinc-500">
+              {strings.openExternalHint}
+            </p>
+          )}
         </div>
       ) : (
         <div className="my-auto flex items-center gap-3">

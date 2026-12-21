@@ -10,6 +10,8 @@ export interface ListMenuRow {
   artwork?: string;
   subValue?: string;
   service?: StreamingService;
+  badgeText?: string;
+  badgeColor?: string;
   hasArrow?: boolean;
   isNowPlaying?: boolean;
 }
@@ -116,16 +118,16 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
                       className={isSelected ? 'text-white' : 'text-sky-600'}
                     />
                   )}
-                  {row.service && (
+                  {(row.badgeText || row.service) && (
                     <span
                       className="rounded px-1 py-[0.5px] text-[8px] font-extrabold text-white"
                       style={{
                         backgroundColor: isSelected
                           ? 'rgba(255,255,255,0.28)'
-                          : SERVICE_META[row.service].color,
+                          : row.badgeColor || (row.service ? SERVICE_META[row.service].color : '#52525b'),
                       }}
                     >
-                      {SERVICE_META[row.service].shortLabel}
+                      {row.badgeText || (row.service ? SERVICE_META[row.service].shortLabel : '')}
                     </span>
                   )}
                   {row.hasArrow && (
@@ -151,16 +153,16 @@ export const ListMenuView: React.FC<ListMenuViewProps> = ({
               } ${isBlinking ? 'ipod-blink' : ''}`}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                {row.service && (
+                {(row.badgeText || row.service) && (
                   <span
                     className="shrink-0 rounded px-1 py-[0.5px] text-[8.5px] font-extrabold text-white"
                     style={{
                       backgroundColor: isSelected
                         ? 'rgba(255,255,255,0.28)'
-                        : SERVICE_META[row.service].color,
+                        : row.badgeColor || (row.service ? SERVICE_META[row.service].color : '#52525b'),
                     }}
                   >
-                    {SERVICE_META[row.service].shortLabel}
+                    {row.badgeText || (row.service ? SERVICE_META[row.service].shortLabel : '')}
                   </span>
                 )}
                 <span className="truncate">{row.label}</span>

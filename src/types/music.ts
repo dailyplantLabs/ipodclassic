@@ -83,6 +83,7 @@ export type MenuScreenType =
   | 'search-results'
   | 'settings'
   | 'now-playing'
+  | 'external-apps'
   | 'about';
 
 export interface MenuScreen {
