@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CaretRight, MusicNotes } from '@phosphor-icons/react';
 import type { IPodTheme, Track } from '../../types/music';
-import { EXTERNAL_MUSIC_APPS } from '../../data/externalApps';
 
 export interface MainMenuItem {
   id: string;
   label: string;
-  preview: 'now-playing' | 'playlists' | 'apps' | 'settings';
+  preview: 'music' | 'playlists' | 'settings' | 'now-playing';
 }
 
 interface MainMenuViewProps {
@@ -15,8 +14,6 @@ interface MainMenuViewProps {
   currentTrack: Track | null;
   theme: IPodTheme;
   externalSourceApp?: string | null;
-  externalPackageName?: string | null;
-  installedPackages?: string[];
   savedPlaylistsCount?: number;
   liveQueueCount?: number;
   lang?: 'ko' | 'en';
@@ -36,8 +33,6 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   currentTrack,
   theme,
   externalSourceApp,
-  externalPackageName,
-  installedPackages = [],
   savedPlaylistsCount = 0,
   liveQueueCount = 0,
   lang = 'ko',
@@ -69,7 +64,7 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
   const renderPreview = () => {
     const mode = activeItem?.preview;
 
-    if (mode === 'now-playing') {
+    if (mode === 'music' || mode === 'now-playing') {
       if (currentTrack) {
         return (
           <div className="flex h-full flex-col items-center justify-center p-2.5 text-center">
@@ -142,50 +137,6 @@ export const MainMenuView: React.FC<MainMenuViewProps> = ({
               </span>
             </p>
           </div>
-        </div>
-      );
-    }
-
-    if (mode === 'apps') {
-      const installedSet = new Set(installedPackages);
-      const activeLower = (externalPackageName || '').toLowerCase();
-      const sorted = [...EXTERNAL_MUSIC_APPS].sort((a, b) => {
-        const aActive = a.packageName.toLowerCase() === activeLower ? 1 : 0;
-        const bActive = b.packageName.toLowerCase() === activeLower ? 1 : 0;
-        if (aActive !== bActive) return bActive - aActive;
-        const aInst = installedSet.has(a.packageName) ? 1 : 0;
-        const bInst = installedSet.has(b.packageName) ? 1 : 0;
-        return bInst - aInst;
-      });
-      const topApps = sorted.slice(0, 5);
-
-      return (
-        <div className="flex h-full flex-col justify-center gap-1.5 bg-zinc-100 px-2.5">
-          {topApps.map((app) => {
-            const isPlayingApp = app.packageName.toLowerCase() === activeLower && Boolean(activeLower);
-            const isInstalled = installedSet.has(app.packageName);
-            return (
-              <div
-                key={app.id}
-                className="flex items-center justify-between gap-1.5 rounded-[4px] border border-zinc-200 bg-white px-2 py-1 shadow-xs"
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: app.color }}
-                  />
-                  <span className="truncate text-[9.5px] font-bold text-zinc-800">
-                    {app.label}
-                  </span>
-                </div>
-                {isPlayingApp ? (
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                ) : isInstalled ? (
-                  <span className="shrink-0 text-[8px] font-bold text-emerald-700">ON</span>
-                ) : null}
-              </div>
-            );
-          })}
         </div>
       );
     }

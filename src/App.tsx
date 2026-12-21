@@ -112,6 +112,8 @@ function resolveScreenTitle(
           ? `${ownerLabel}의 iPod`
           : `${ownerLabel}'s iPod`
         : strings.ipod;
+    case 'music':
+      return strings.music;
     case 'now-playing':
       return strings.nowPlaying;
     case 'playlists':
@@ -475,15 +477,15 @@ export function App() {
     };
   }, []);
 
-  // Pure classic 4-item main menu
+  // Classic iPod main menu order (external music apps live strictly inside Settings)
   const mainItems = useMemo<MainMenuItem[]>(
     () => [
-      { id: 'now-playing', label: strings.nowPlaying, preview: 'now-playing' },
+      { id: 'music', label: strings.music, preview: 'music' },
       { id: 'playlists', label: strings.playlists, preview: 'playlists' },
-      { id: 'external-apps', label: strings.musicApps, preview: 'apps' },
       { id: 'settings', label: strings.settings, preview: 'settings' },
+      { id: 'now-playing', label: strings.nowPlaying, preview: 'now-playing' },
     ],
-    [strings.musicApps, strings.nowPlaying, strings.playlists, strings.settings],
+    [strings.music, strings.nowPlaying, strings.playlists, strings.settings],
   );
 
   // Build ordered external music apps list (installed first on Android)
@@ -499,6 +501,28 @@ export function App() {
   const activeListRows = useMemo<ListMenuRow[]>(() => {
     const type = currentScreen.type;
     const plat = nativeBridge.getPlatform();
+
+    if (type === 'music') {
+      return [
+        {
+          id: 'playlists',
+          label: strings.playlists,
+          subValue: `${savedPlaylists.length}`,
+          hasArrow: true,
+        },
+        {
+          id: 'external-queue',
+          label: strings.liveQueue,
+          subValue: `${externalQueue.items.length} ${strings.tracks}`,
+          hasArrow: true,
+        },
+        {
+          id: 'now-playing',
+          label: strings.nowPlaying,
+          hasArrow: true,
+        },
+      ];
+    }
 
     if (type === 'playlists') {
       const rows: ListMenuRow[] = [
@@ -583,6 +607,15 @@ export function App() {
 
     if (type === 'settings') {
       return [
+        {
+          id: 'openMusicApps',
+          label: strings.musicApps,
+          subValue:
+            externalMedia?.active && externalMedia.sourceApp
+              ? externalMedia.sourceApp
+              : undefined,
+          hasArrow: true,
+        },
         ...(plat === 'android'
           ? [
               {
@@ -798,12 +831,11 @@ export function App() {
       if (type === 'main') {
         const item = mainItems[index];
         if (!item) return;
-        if (item.id === 'now-playing') {
-          setNpMode('progress');
+        if (item.id === 'music') {
           pushScreen({
-            id: `np_${Date.now()}`,
-            type: 'now-playing',
-            title: strings.nowPlaying,
+            id: 'music',
+            type: 'music',
+            title: strings.music,
             selectedIndex: 0,
           });
         } else if (item.id === 'playlists') {
@@ -813,18 +845,19 @@ export function App() {
             title: strings.playlists,
             selectedIndex: 0,
           });
-        } else if (item.id === 'external-apps') {
-          pushScreen({
-            id: 'external-apps',
-            type: 'external-apps',
-            title: strings.musicApps,
-            selectedIndex: 0,
-          });
         } else if (item.id === 'settings') {
           pushScreen({
             id: 'settings',
             type: 'settings',
             title: strings.settings,
+            selectedIndex: 0,
+          });
+        } else if (item.id === 'now-playing') {
+          setNpMode('progress');
+          pushScreen({
+            id: `np_${Date.now()}`,
+            type: 'now-playing',
+            title: strings.nowPlaying,
             selectedIndex: 0,
           });
         }
@@ -833,6 +866,33 @@ export function App() {
 
       const row = activeListRows[index];
       if (!row) return;
+
+      if (type === 'music') {
+        if (row.id === 'playlists') {
+          pushScreen({
+            id: 'playlists',
+            type: 'playlists',
+            title: strings.playlists,
+            selectedIndex: 0,
+          });
+        } else if (row.id === 'external-queue') {
+          pushScreen({
+            id: 'external-queue',
+            type: 'external-queue',
+            title: externalQueue.title || strings.liveQueue,
+            selectedIndex: 0,
+          });
+        } else if (row.id === 'now-playing') {
+          setNpMode('progress');
+          pushScreen({
+            id: `np_${Date.now()}`,
+            type: 'now-playing',
+            title: strings.nowPlaying,
+            selectedIndex: 0,
+          });
+        }
+        return;
+      }
 
       if (type === 'playlists') {
         if (row.id === '__live_queue__') {
@@ -899,7 +959,14 @@ export function App() {
       }
 
       if (type === 'settings') {
-        if (row.id === 'externalMediaPerm') {
+        if (row.id === 'openMusicApps') {
+          pushScreen({
+            id: 'external-apps',
+            type: 'external-apps',
+            title: strings.musicApps,
+            selectedIndex: 0,
+          });
+        } else if (row.id === 'externalMediaPerm') {
           nativeBridge.openNotificationListenerSettings();
         } else if (row.id === 'switchWebsite') {
           nativeBridge.openSiteSwitcher();
@@ -957,6 +1024,7 @@ export function App() {
       strings.about,
       strings.launchingApp,
       strings.liveQueue,
+      strings.music,
       strings.musicApps,
       strings.nowPlaying,
       strings.playlists,
@@ -1092,8 +1160,6 @@ export function App() {
             currentTrack={displayPlayback.currentTrack}
             theme={settings.theme}
             externalSourceApp={externalMedia?.active ? externalMedia.sourceApp : null}
-            externalPackageName={externalMedia?.active ? externalMedia.packageName : null}
-            installedPackages={installedApps}
             savedPlaylistsCount={savedPlaylists.length}
             liveQueueCount={externalQueue.items.length}
             lang={settings.language}
