@@ -17,6 +17,8 @@ from urllib.parse import urlparse
 from flask import Flask, Response, jsonify, request, send_file
 from PIL import Image, ImageDraw
 
+Image.MAX_IMAGE_PIXELS = 25_000_000
+
 HOST = "127.0.0.1"
 PORT = 5190
 BASE_DIR = Path(__file__).resolve().parent
@@ -25,6 +27,41 @@ UI_FILE = BASE_DIR / "builder_ui.html"
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+
+
+def _is_loopback_host(host_header: str) -> bool:
+    h = (host_header or "").split(":", 1)[0].strip().lower()
+    return h in ("127.0.0.1", "localhost")
+
+
+def _origin_matches_host(raw_url: str) -> bool:
+    parsed = urlparse(raw_url)
+    return bool(parsed.netloc) and parsed.netloc.lower() == request.host.lower()
+
+
+@app.before_request
+def _local_security_guard():
+    if not _is_loopback_host(request.host):
+        return jsonify({"error": "허용되지 않은 Host 헤더입니다."}), 403
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        origin = request.headers.get("Origin", "").strip()
+        referer = request.headers.get("Referer", "").strip()
+        if origin:
+            if not _origin_matches_host(origin):
+                return jsonify({"error": "Cross-origin 요청이 차단되었습니다."}), 403
+        elif referer:
+            if not _origin_matches_host(referer):
+                return jsonify({"error": "Cross-origin 요청이 차단되었습니다."}), 403
+    return None
+
+
+@app.after_request
+def _security_headers(resp: Response) -> Response:
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    return resp
 
 _state_lock = threading.Lock()
 _build_state: dict[str, Any] = {
@@ -385,19 +422,32 @@ def api_build() -> tuple[Response, int]:
 
     if not app_name:
         return jsonify({"error": "앱 이름을 입력하세요."}), 400
+    if len(app_name) > 40 or re.search(r'[\r\n\x00$<>"\\]', app_name):
+        return jsonify({"error": "앱 이름은 40자 이하이며 특수문자($, <, >, \", \\, 제어문자)를 포함할 수 없습니다."}), 400
     if not re.match(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$", app_id):
         return jsonify({"error": "패키지 ID 형식이 올바르지 않습니다. (예: com.dailyplantlabs.myapp2)"}), 400
     if not start_url:
         start_url = "https://dailyplantlabs.github.io/ipodclassic/"
-    elif not start_url.lower().startswith(("http://", "https://")):
-        start_url = f"https://{start_url}"
+    else:
+        if re.search(r"[\r\n\x00\s]", start_url):
+            return jsonify({"error": "URL에 공백이나 제어문자를 포함할 수 없습니다."}), 400
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", start_url) and not start_url.lower().startswith(("http://", "https://")):
+            return jsonify({"error": "시작 URL은 http:// 또는 https:// 주소만 허용됩니다."}), 400
+        if not start_url.lower().startswith(("http://", "https://")):
+            start_url = f"https://{start_url}"
+        parsed_url = urlparse(start_url)
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.hostname:
+            return jsonify({"error": "유효한 시작 URL을 입력하세요."}), 400
 
+    allowed_img_exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
     app_icon_tmp: Path | None = None
     notif_icon_tmp: Path | None = None
 
     app_file = request.files.get("appIcon")
     if app_file and app_file.filename:
-        suffix = Path(app_file.filename).suffix or ".png"
+        suffix = Path(app_file.filename).suffix.lower()
+        if suffix not in allowed_img_exts:
+            return jsonify({"error": f"지원하지 않는 앱 아이콘 형식입니다: {suffix or '(없음)'}"}), 400
         fd, p = tempfile.mkstemp(prefix="ipod_app_icon_", suffix=suffix)
         os.close(fd)
         app_file.save(p)
@@ -405,7 +455,9 @@ def api_build() -> tuple[Response, int]:
 
     notif_file = request.files.get("notifIcon")
     if notif_file and notif_file.filename:
-        suffix = Path(notif_file.filename).suffix or ".png"
+        suffix = Path(notif_file.filename).suffix.lower()
+        if suffix not in allowed_img_exts:
+            return jsonify({"error": f"지원하지 않는 알림 아이콘 형식입니다: {suffix or '(없음)'}"}), 400
         fd, p = tempfile.mkstemp(prefix="ipod_notif_icon_", suffix=suffix)
         os.close(fd)
         notif_file.save(p)

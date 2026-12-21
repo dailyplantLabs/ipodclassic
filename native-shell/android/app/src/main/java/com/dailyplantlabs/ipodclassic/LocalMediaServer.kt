@@ -107,12 +107,23 @@ class LocalMediaServer(private val context: Context) {
                     }
                 }
 
+                val host = headers["host"]?.lowercase()
+                if (host != "127.0.0.1:$port") {
+                    sendSimpleError(out, 403, "Forbidden")
+                    return
+                }
+                if (method != "GET" && method != "HEAD" && method != "OPTIONS") {
+                    sendSimpleError(out, 405, "Method Not Allowed")
+                    return
+                }
+
                 if (method == "OPTIONS") {
                     val hdr = buildString {
                         append("HTTP/1.1 204 No Content\r\n")
                         append("Access-Control-Allow-Origin: *\r\n")
                         append("Access-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n")
                         append("Access-Control-Allow-Headers: Range\r\n")
+                        append("X-Content-Type-Options: nosniff\r\n")
                         append("Connection: close\r\n\r\n")
                     }
                     out.write(hdr.toByteArray(Charsets.US_ASCII))
@@ -285,6 +296,7 @@ class LocalMediaServer(private val context: Context) {
                     append("Accept-Ranges: bytes\r\n")
                     append("Content-Length: $chunkLen\r\n")
                     append("Access-Control-Allow-Origin: *\r\n")
+                    append("X-Content-Type-Options: nosniff\r\n")
                     append("Connection: close\r\n\r\n")
                 }
                 out.write(hdr.toByteArray(Charsets.US_ASCII))
@@ -387,6 +399,7 @@ class LocalMediaServer(private val context: Context) {
             append("Content-Length: ${bytes.size}\r\n")
             append("Cache-Control: $cacheControl\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
             append("Connection: close\r\n\r\n")
         }
         out.write(hdr.toByteArray(Charsets.US_ASCII))
@@ -403,6 +416,7 @@ class LocalMediaServer(private val context: Context) {
             append("Content-Type: text/plain\r\n")
             append("Content-Length: ${body.size}\r\n")
             append("Access-Control-Allow-Origin: *\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
             append("Connection: close\r\n\r\n")
         }
         out.write(hdr.toByteArray(Charsets.US_ASCII))

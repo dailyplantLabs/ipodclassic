@@ -91,12 +91,49 @@ CURATED_RADIO = [
 ]
 
 
+def _is_allowed_origin(origin: str) -> bool:
+    if not origin:
+        return False
+    parsed = urlparse(origin)
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower()
+    if host == "dailyplantlabs.github.io" and parsed.scheme == "https":
+        return True
+    if host in ("127.0.0.1", "localhost"):
+        return True
+    return False
+
+
+def _match_allowed_domain(raw_url: str, allowed_domains: tuple[str, ...]) -> bool:
+    try:
+        parsed = urlparse(raw_url)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https"):
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return False
+    for domain in allowed_domains:
+        d = domain.lower().rstrip(".")
+        if host == d or host.endswith(f".{d}"):
+            return True
+    return False
+
+
 @app.after_request
 def add_cors_headers(response: Response) -> Response:
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    origin = request.headers.get("Origin", "").strip()
+    if _is_allowed_origin(origin):
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
     response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type, Range, Authorization"
     response.headers["Access-Control-Expose-Headers"] = "Content-Range, Content-Length, Accept-Ranges"
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "same-origin")
     return response
 
 
@@ -670,15 +707,14 @@ def import_url():
     if not raw_url:
         return jsonify({"error": "URL을 입력해주세요."}), 400
 
-    lower = raw_url.lower()
     try:
-        if "spotify.com" in lower:
+        if _match_allowed_domain(raw_url, ("spotify.com",)):
             result = _import_spotify(raw_url)
-        elif "music.apple.com" in lower:
+        elif _match_allowed_domain(raw_url, ("music.apple.com",)):
             result = _import_apple(raw_url)
-        elif "soundcloud.com" in lower:
+        elif _match_allowed_domain(raw_url, ("soundcloud.com",)):
             result = _import_yt_or_sc(raw_url, "soundcloud")
-        elif "youtube.com" in lower or "youtu.be" in lower:
+        elif _match_allowed_domain(raw_url, ("youtube.com", "youtu.be")):
             result = _import_yt_or_sc(raw_url, "youtube")
         else:
             return jsonify(
@@ -700,7 +736,7 @@ def yt_audio(video_id: str):
 def sc_audio():
     encoded_url = request.args.get("url") or ""
     target_url = unquote(encoded_url).strip()
-    if not target_url.startswith("http") or "soundcloud.com" not in target_url.lower():
+    if not _match_allowed_domain(target_url, ("soundcloud.com",)):
         return jsonify({"error": "유효하지 않은 SoundCloud URL"}), 400
     return _proxy_audio_stream("soundcloud", target_url)
 
@@ -738,12 +774,18 @@ def serve_spa(path: str):
     if path.startswith("api/"):
         return jsonify({"error": "Not Found"}), 404
     if os.path.isdir(DIST_DIR):
-        full_path = os.path.join(DIST_DIR, path)
-        if path and os.path.isfile(full_path):
-            return send_from_directory(DIST_DIR, path)
-        index_path = os.path.join(DIST_DIR, "index.html")
+        dist_real = os.path.realpath(DIST_DIR)
+        if path:
+            full_real = os.path.realpath(os.path.join(dist_real, path))
+            if (
+                os.path.commonpath([dist_real, full_real]) == dist_real
+                and os.path.isfile(full_real)
+            ):
+                rel = os.path.relpath(full_real, dist_real)
+                return send_from_directory(dist_real, rel)
+        index_path = os.path.join(dist_real, "index.html")
         if os.path.isfile(index_path):
-            return send_from_directory(DIST_DIR, "index.html")
+            return send_from_directory(dist_real, "index.html")
     return Response(
         "<h1>iPod Classic Web Player</h1><p>프론트엔드 빌드가 필요합니다. <code>npm run build</code>를 실행하세요.</p>",
         status=200,

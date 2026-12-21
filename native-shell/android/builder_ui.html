@@ -761,6 +761,7 @@
   <script>
     const DEFAULT_ID = 'com.dailyplantlabs.ipodclassic';
     const el = (id) => document.getElementById(id);
+    const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
     let appIconFile = null;
     let notifIconFile = null;
@@ -850,7 +851,7 @@
         const label = input.dataset.label || id;
         if (input.checked) {
           enabledCount++;
-          chips.push(`<span class="s-chip">${label}</span>`);
+          chips.push(`<span class="s-chip">${escHtml(label)}</span>`);
         }
       });
 

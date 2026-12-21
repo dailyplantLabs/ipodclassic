@@ -429,7 +429,17 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 databaseEnabled = true
                 mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                allowFileAccess = false
+                allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
+                mixedContentMode = if (BuildConfig.FEAT_DEVICE_ALBUM) {
+                    WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                } else {
+                    WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                }
                 setGeolocationEnabled(BuildConfig.FEAT_GEOLOCATION)
             }
             // Persist first- and third-party cookies for embedded web sessions
@@ -601,14 +611,20 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     val uri = request?.url ?: return false
                     val scheme = uri.scheme?.lowercase() ?: return false
-                    if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "data" || scheme == "blob") {
+                    if (scheme == "file" || scheme == "content" || scheme == "javascript" || scheme == "data" || scheme == "vbscript") {
+                        return true
+                    }
+                    if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "blob") {
                         return false
                     }
                     if (!BuildConfig.FEAT_EXTERNAL_LINKS) {
                         return true
                     }
                     return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri))
+                        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                        }
+                        startActivity(intent)
                         true
                     } catch (_: Exception) {
                         true
@@ -621,9 +637,10 @@ class MainActivity : AppCompatActivity() {
                     detail: RenderProcessGoneDetail?
                 ): Boolean {
                     val crashed = detail?.didCrash() ?: false
+                    val safeUrl = currentMainUrl.substringBefore("?").substringBefore("#")
                     CrashLogger.write(
                         this@MainActivity,
-                        "WebView renderer gone (didCrash=$crashed, priority=${detail?.rendererPriorityAtExit()}) url=$currentMainUrl"
+                        "WebView renderer gone (didCrash=$crashed, priority=${detail?.rendererPriorityAtExit()}) url=$safeUrl"
                     )
                     if (view === webView) {
                         mainHandler.post { recoverFromRendererCrash() }
